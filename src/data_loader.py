@@ -5,6 +5,17 @@ import config
 
 
 def load_data():
+    # Yerel olarak indirilmiş split'ler varsa doğrudan oku
+    train_csv = config.DATA_DIR / "train.csv"
+    val_csv = config.DATA_DIR / "val.csv"
+    test_csv = config.DATA_DIR / "test.csv"
+    if train_csv.exists() and val_csv.exists() and test_csv.exists():
+        train_df = pd.read_csv(train_csv)[["text", "label"]]
+        val_df = pd.read_csv(val_csv)[["text", "label"]]
+        test_df = pd.read_csv(test_csv)[["text", "label"]]
+        label_names = ["Negative", "Neutral", "Positive"]
+        return train_df, val_df, test_df, label_names
+
     if config.DATASET_SOURCE == "huggingface":
         from datasets import load_dataset
         ds = load_dataset("cardiffnlp/tweet_eval", "sentiment")

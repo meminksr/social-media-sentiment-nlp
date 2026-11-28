@@ -82,16 +82,20 @@ def predict_bilstm(tokens: list[str], art: dict):
     max_len = art["max_len"]
 
     ids = [word2idx.get(tok, 1) for tok in tokens[:max_len]]
+    seq_len = len(ids)
     if len(ids) < max_len:
         ids += [0] * (max_len - len(ids))
 
     tensor_x = torch.tensor([ids], dtype=torch.long, device=art["device"])
     with torch.no_grad():
-        logits = art["lstm_model"](tensor_x)
+        logits, attn_weights = art["lstm_model"](tensor_x, return_attention=True)
         probs = torch.softmax(logits, dim=1).cpu().numpy()[0]
+        attn = attn_weights.cpu().numpy()[0][:seq_len]
+        if attn.sum() > 0:
+            attn = attn / attn.sum()
 
     pred_idx = int(np.argmax(probs))
-    return art["label_names"][pred_idx], probs
+    return art["label_names"][pred_idx], probs, attn
 
 
 def render_prediction_card(title: str, label: str, probs: np.ndarray, label_names: list[str]):
@@ -115,30 +119,31 @@ def render_prediction_card(title: str, label: str, probs: np.ndarray, label_name
     ).set_index("Duygu")
     st.bar_chart(prob_df)
 
+
 st.title("💬 Sosyal Medya Paylaşımlarında Duygu Sınıflandırması")
-st.caption("TweetEval (İngilizce) | TF-IDF + Klasik ML vs. Word2Vec + PyTorch BiLSTM")
+st.caption("TweetEval | TF-IDF + Linear Classifier vs. Word2Vec + BiLSTM (Self-Attention)")
 
 try:
     artifacts = load_all_artifacts()
 except FileNotFoundError as e:
-    st.error(f"Model dosyaları bulunamadı. Önce `main.py` dosyasını çalıştırın.\n\nDetay: {e}")
+    st.error(f"Model dosyaları henüz oluşturulmadı veya eksik. Önce `main.py` dosyasını çalıştırın.\n\nDetay: {e}")
     st.stop()
 
 tfidf_cls_name = type(artifacts["tfidf_model"]).__name__
 
 tab1, tab2, tab3 = st.tabs([
-    "🔍 Canlı Tweet Analizi",
-    "📊 Model Karşılaştırma & Grafikler",
+    "🔍 Canlı Tweet Analizi & Attention",
+    "📊 Kapsamlı Karşılaştırma & Hata Analizi",
     "🧠 Word2Vec Anlam Kaşifi",
 ])
 
 with tab1:
-    st.subheader("Hızlı Test Örnekleri")
+    st.subheader("Hızlı Test Örnekleri (Emojili & İfadeli)")
     examples = {
-        "Olumlu": "I absolutely love this new album, best thing I heard all year! #excited",
-        "Olumsuz (Olumsuzluk Eki)": "I am not happy with this service at all, never buying again.",
-        "Nötr": "@user The match starts at 8 PM tonight in London http://t.co/xyz",
-        "Zor / Karma": "The graphics were amazing but the story was boring and disappointing.",
+        "Olumlu (Emoji)": "I absolutely love this new album, best thing I heard all year! 😍🔥 #excited",
+        "Olumsuz (Emoji + Negation)": "I am not happy with this terrible service at all, never buying again 😡 :(",
+        "Uzatılmış Kelime (Normalizasyon)": "This movie was sooooo boring and disappointing, I literally fell asleep... 😴",
+        "Nötr (Bilgilendirici Tweet)": "@user The Champions League match starts at 8 PM tonight in London http://t.co/xyz",
     }
 
     btn_cols = st.columns(len(examples))
@@ -147,10 +152,10 @@ with tab1:
             st.session_state["tweet_input"] = sample_text
 
     tweet_text = st.text_area(
-        "İngilizce bir tweet yazın veya yukarıdan örnek seçin:",
+        "İngilizce bir tweet yazın veya yukarıdan örnek seçin (Emoji ve ifadeler desteklenir):",
         key="tweet_input",
         height=100,
-        placeholder="Örn: This movie was not good at all...",
+        placeholder="Örn: The concert was awesome but the sound was not good 😡...",
     )
 
     if st.button("Analiz Et", type="primary"):
@@ -161,14 +166,14 @@ with tab1:
             tokens = clean.split()
 
             if not tokens:
-                st.warning("Temizlik sonrası analiz edilecek anlamlı İngilizce kelime kalmadı.")
+                st.warning("Temizlik sonrası analiz edilecek anlamlı kelime kalmadı.")
             else:
-                with st.expander("🧹 Ön İşleme (Preprocessing) Çıktısını Gör", expanded=True):
-                    st.write(f"**Temizlenmiş Metin:** `{clean}`")
+                with st.expander("🧹 Gelişmiş Ön İşleme (Preprocessing & Demojize) Çıktısını Gör", expanded=True):
+                    st.write(f"**Temizlenmiş & Çözümlenmiş Metin:** `{clean}`")
                     st.write(f"**Token Listesi:** `{tokens}`")
 
                 tfidf_label, tfidf_probs = predict_tfidf(clean, artifacts)
-                lstm_label, lstm_probs = predict_bilstm(tokens, artifacts)
+                lstm_label, lstm_probs, attn_weights = predict_bilstm(tokens, artifacts)
 
                 col1, col2 = st.columns(2)
                 with col1:
@@ -180,7 +185,7 @@ with tab1:
                     )
                 with col2:
                     render_prediction_card(
-                        "Word2Vec + BiLSTM",
+                        "Word2Vec + BiLSTM (Self-Attention)",
                         lstm_label,
                         lstm_probs,
                         artifacts["label_names"],
@@ -188,19 +193,33 @@ with tab1:
 
                 if tfidf_label != lstm_label:
                     st.info(
-                        f"İki model bu tweette farklı tahmin üretti: "
+                        f" İki model bu tweette farklı tahmin üretti: "
                         f"**TF-IDF → {tfidf_label}**, **BiLSTM → {lstm_label}**."
                     )
+
+                # Self-Attention Ağırlıkları Görselleştirmesi
+                st.markdown("#### 🧠 BiLSTM Self-Attention Kelime Ağırlıkları")
+                st.caption("Modelin tahmin yaparken cümlenin hangi kelimelerine daha fazla odaklandığını gösterir:")
+                attn_df = pd.DataFrame({
+                    "Kelime": tokens[:len(attn_weights)],
+                    "Attention Ağırlığı": [round(float(a), 4) for a in attn_weights]
+                }).set_index("Kelime")
+                st.bar_chart(attn_df)
 
 with tab2:
     comp_path = config.OUTPUTS_DIR / "model_comparison.csv"
     if comp_path.exists():
-        st.subheader("Test Seti Performans Karşılaştırması")
+        st.subheader("1. Genel Test Seti Performansı")
         st.dataframe(pd.read_csv(comp_path), use_container_width=True, hide_index=True)
+
+    class_path = config.OUTPUTS_DIR / "class_metrics_comparison.csv"
+    if class_path.exists():
+        st.subheader("2. Sınıf Bazlı Performans Karşılaştırması (Negative, Neutral, Positive)")
+        st.dataframe(pd.read_csv(class_path), use_container_width=True, hide_index=True)
 
     cm_path = config.OUTPUTS_DIR / "confusion_matrices.png"
     if cm_path.exists():
-        st.subheader("Confusion Matrix Karşılaştırması")
+        st.subheader("3. Confusion Matrix Karşılaştırması")
         st.image(str(cm_path), use_container_width=True)
 
     c1, c2 = st.columns(2)
@@ -208,17 +227,40 @@ with tab2:
     curve_path = config.OUTPUTS_DIR / "lstm_training_curves.png"
     if eda_path.exists():
         with c1:
-            st.subheader("Veri Keşfi (EDA)")
+            st.subheader("4. Veri Keşfi (EDA)")
             st.image(str(eda_path), use_container_width=True)
     if curve_path.exists():
         with c2:
-            st.subheader("BiLSTM Eğitim Eğrileri")
+            st.subheader("5. BiLSTM Eğitim Eğrileri")
             st.image(str(curve_path), use_container_width=True)
 
-    err_path = config.OUTPUTS_DIR / "error_analysis_lstm_wins.csv"
-    if err_path.exists():
-        st.subheader("Hata Analizi: TF-IDF Yanıldı, BiLSTM Doğru Bildi")
-        st.dataframe(pd.read_csv(err_path).head(15), use_container_width=True, hide_index=True)
+    st.divider()
+    st.subheader("6. Kapsamlı ve Çift Yönlü Hata Analizi")
+    summary_path = config.OUTPUTS_DIR / "error_analysis_summary.csv"
+    if summary_path.exists():
+        st.dataframe(pd.read_csv(summary_path), use_container_width=True, hide_index=True)
+
+    err_choice = st.radio(
+        "İncelemek istediğiniz hata grubunu seçin:",
+        [
+            "BiLSTM Kazandı (TF-IDF Yanıldı)",
+            "TF-IDF Kazandı (BiLSTM Yanıldı)",
+            "İki Modelin de Yanıldığı Tweetler (Both Failed)",
+        ],
+        horizontal=True,
+    )
+
+    file_mapping = {
+        "BiLSTM Kazandı (TF-IDF Yanıldı)": "error_analysis_lstm_wins.csv",
+        "TF-IDF Kazandı (BiLSTM Yanıldı)": "error_analysis_tfidf_wins.csv",
+        "İki Modelin de Yanıldığı Tweetler (Both Failed)": "error_analysis_both_failed.csv",
+    }
+
+    target_file = config.OUTPUTS_DIR / file_mapping[err_choice]
+    if target_file.exists():
+        err_df = pd.read_csv(target_file)
+        st.write(f"**Toplam Bulunan Tweet Sayısı:** {len(err_df)}")
+        st.dataframe(err_df.head(25), use_container_width=True, hide_index=True)
 
 with tab3:
     st.subheader("Eğitilmiş Word2Vec Kelime Vektörü Sorgulama")
@@ -226,7 +268,7 @@ with tab3:
 
     w_col1, w_col2 = st.columns([3, 1])
     with w_col1:
-        query_word = st.text_input("Kelime:", value="sad").strip().lower()
+        query_word = st.text_input("Kelime:", value="happy").strip().lower()
     with w_col2:
         top_n = st.slider("Komşu sayısı", min_value=3, max_value=15, value=8)
 

@@ -34,6 +34,30 @@ class TweetDataset(Dataset):
         )
 
 
+class SelfAttention(nn.Module):
+    """
+    Additive / Context Attention (Bahdanau-style)
+    BiLSTM çıktısındaki her kelime adımına önem ağırlığı (attention weight) atar.
+    Böylece tüm kelimeleri düz ortalamak yerine, duygu taşıyan kelimelere odaklanır.
+    """
+    def __init__(self, hidden_dim):
+        super().__init__()
+        self.projection = nn.Sequential(
+            nn.Linear(hidden_dim, hidden_dim // 2),
+            nn.Tanh(),
+            nn.Linear(hidden_dim // 2, 1, bias=False),
+        )
+
+    def forward(self, lstm_output, mask=None):
+        # lstm_output: (batch_size, seq_len, hidden_dim)
+        scores = self.projection(lstm_output).squeeze(-1)  # (batch_size, seq_len)
+        if mask is not None:
+            scores = scores.masked_fill(~mask, -1e9)
+        weights = torch.softmax(scores, dim=-1)           # (batch_size, seq_len)
+        context = torch.bmm(weights.unsqueeze(1), lstm_output).squeeze(1)  # (batch_size, hidden_dim)
+        return context, weights
+
+
 class BiLSTMClassifier(nn.Module):
     def __init__(self, vocab_size, embed_dim, hidden_dim, num_classes, embedding_matrix=None):
         super().__init__()
@@ -54,20 +78,22 @@ class BiLSTMClassifier(nn.Module):
             batch_first=True,
             bidirectional=True,
         )
+        # Çift yönlü LSTM olduğu için hidden_dim * 2
+        self.attention = SelfAttention(hidden_dim * 2)
         self.classifier = nn.Sequential(
             nn.Dropout(0.3),
             nn.Linear(hidden_dim * 2, num_classes),
         )
 
-    def forward(self, x):
-        mask = (x != 0).unsqueeze(-1).float()         # Gerçek kelimeler 1, <PAD> 0
+    def forward(self, x, return_attention=False):
+        mask = (x != 0)                               # Gerçek kelimeler True, <PAD> False
         emb = self.embed_dropout(self.embedding(x))
         lstm_out, _ = self.lstm(emb)                  # (Batch, MaxLen, Hidden*2)
-
-        summed = (lstm_out * mask).sum(dim=1)
-        counts = mask.sum(dim=1).clamp(min=1.0)
-        pooled = summed / counts
-        return self.classifier(pooled)
+        context, attn_weights = self.attention(lstm_out, mask)
+        logits = self.classifier(context)
+        if return_attention:
+            return logits, attn_weights
+        return logits
 
 
 def build_vocab_and_embedding(train_tokens):

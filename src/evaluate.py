@@ -7,7 +7,7 @@ import seaborn as sns
 import torch
 from torch.utils.data import DataLoader
 from gensim.models import Word2Vec
-from sklearn.metrics import accuracy_score, precision_recall_fscore_support, confusion_matrix
+from sklearn.metrics import accuracy_score, precision_recall_fscore_support, confusion_matrix, classification_report
 import config
 from src.train_w2v_lstm import TweetDataset, BiLSTMClassifier
 
@@ -25,7 +25,7 @@ def _compute_metrics(y_true, y_pred, model_name):
 
 
 def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_name):
-    print("\n--- [FAZ 5] Test Seti Değerlendirme ve Karşılaştırma ---")
+    print("\n--- [FAZ 5] Test Seti Değerlendirme ve Kapsamlı Karşılaştırma ---")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     #  TF-IDF Tahminleri
@@ -33,7 +33,7 @@ def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_na
     tfidf_model = joblib.load(config.MODELS_DIR / "best_tfidf_model.joblib")
     tfidf_preds = tfidf_model.predict(vectorizer.transform(test_clean_texts))
 
-    #  Word2Vec + BiLSTM Tahminleri
+    # Word2Vec + BiLSTM (Self-Attention) Tahminleri
     ckpt = torch.load(config.MODELS_DIR / "bilstm_checkpoint.pt", map_location=device, weights_only=False)
     label_names = ckpt["label_names"]
 
@@ -58,18 +58,41 @@ def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_na
             logits = lstm_model(batch_x.to(device))
             lstm_preds.extend(logits.argmax(dim=1).cpu().numpy())
 
+    # Genel Metrikler
     results_df = pd.DataFrame([
         _compute_metrics(y_test, tfidf_preds, f"TF-IDF + {tfidf_name}"),
-        _compute_metrics(y_test, lstm_preds, "Word2Vec + BiLSTM"),
+        _compute_metrics(y_test, lstm_preds, "Word2Vec + BiLSTM (Self-Attention)"),
     ])
-    print("\n" + results_df.to_string(index=False))
+    print("\n[GENEL METRİKLER]")
+    print(results_df.to_string(index=False))
     results_df.to_csv(config.OUTPUTS_DIR / "model_comparison.csv", index=False)
+
+    # Sınıf Bazlı Detaylı Karşılaştırma Raporu (Negative, Neutral, Positive)
+    prec_tfidf, rec_tfidf, f1_tfidf, sup = precision_recall_fscore_support(y_test, tfidf_preds, average=None)
+    prec_lstm, rec_lstm, f1_lstm, _ = precision_recall_fscore_support(y_test, lstm_preds, average=None)
+
+    class_metrics = []
+    for idx, cname in enumerate(label_names):
+        class_metrics.append({
+            "Sınıf": cname,
+            "Destek (Örnek)": int(sup[idx]),
+            "TF-IDF F1": round(f1_tfidf[idx], 4),
+            "BiLSTM F1": round(f1_lstm[idx], 4),
+            "TF-IDF Precision": round(prec_tfidf[idx], 4),
+            "BiLSTM Precision": round(prec_lstm[idx], 4),
+            "TF-IDF Recall": round(rec_tfidf[idx], 4),
+            "BiLSTM Recall": round(rec_lstm[idx], 4),
+        })
+    class_metrics_df = pd.DataFrame(class_metrics)
+    print("\n[SINIF BAZLI METRİKLER]")
+    print(class_metrics_df.to_string(index=False))
+    class_metrics_df.to_csv(config.OUTPUTS_DIR / "class_metrics_comparison.csv", index=False)
 
     # Yan Yana Confusion Matrix Görseli
     fig, axes = plt.subplots(1, 2, figsize=(12, 5))
     for ax, preds, title in [
         (axes[0], tfidf_preds, f"TF-IDF + {tfidf_name}"),
-        (axes[1], lstm_preds, "Word2Vec + BiLSTM"),
+        (axes[1], lstm_preds, "Word2Vec + BiLSTM (Self-Attention)"),
     ]:
         cm = confusion_matrix(y_test, preds)
         sns.heatmap(cm, annot=True, fmt="d", cmap="Blues", xticklabels=label_names, yticklabels=label_names, ax=ax)
@@ -81,7 +104,7 @@ def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_na
     plt.savefig(config.OUTPUTS_DIR / "confusion_matrices.png", dpi=150)
     plt.close()
 
-    #  Word2Vec Anlamsal Benzerlik Testi
+    # Word2Vec Anlamsal Benzerlik Testi
     w2v = Word2Vec.load(str(config.MODELS_DIR / "word2vec.model"))
     print("\n--- Word2Vec Anlam Testi (En Yakın 5 Kelime) ---")
     for probe in ["happy", "good", "bad", "love", "sad"]:
@@ -89,13 +112,38 @@ def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_na
             similars = [f"{w} ({s:.2f})" for w, s in w2v.wv.most_similar(probe, topn=5)]
             print(f"  '{probe}' -> {', '.join(similars)}")
 
-    # Hata Analizi
+    #  KAPSAMLI VE ÇİFT YÖNLÜ HATA ANALİZİ
+    print("\n--- Kapsamlı Hata Analizi ve Nötr Sınıf İncelemesi ---")
     error_df = pd.DataFrame({
         "tweet": test_raw_texts,
         "true_label": [label_names[i] for i in y_test],
         "tfidf_pred": [label_names[i] for i in tfidf_preds],
         "lstm_pred": [label_names[i] for i in lstm_preds],
     })
+
+    #  BiLSTM Kazandı (TF-IDF Yanıldı, BiLSTM Doğru Bildi)
     lstm_wins = error_df[(error_df["tfidf_pred"] != error_df["true_label"]) & (error_df["lstm_pred"] == error_df["true_label"])]
-    lstm_wins.head(30).to_csv(config.OUTPUTS_DIR / "error_analysis_lstm_wins.csv", index=False)
-    print(f"\nHata analizi kaydedildi -> outputs/error_analysis_lstm_wins.csv ({len(lstm_wins)} örnek bulundu)")
+    lstm_wins.to_csv(config.OUTPUTS_DIR / "error_analysis_lstm_wins.csv", index=False)
+
+    #  TF-IDF Kazandı (BiLSTM Yanıldı, TF-IDF Doğru Bildi)
+    tfidf_wins = error_df[(error_df["tfidf_pred"] == error_df["true_label"]) & (error_df["lstm_pred"] != error_df["true_label"])]
+    tfidf_wins.to_csv(config.OUTPUTS_DIR / "error_analysis_tfidf_wins.csv", index=False)
+
+    # İki Modelin de Yanıldığı Örnekler (Zor/Sarkastik tweetler)
+    both_failed = error_df[(error_df["tfidf_pred"] != error_df["true_label"]) & (error_df["lstm_pred"] != error_df["true_label"])]
+    both_failed.to_csv(config.OUTPUTS_DIR / "error_analysis_both_failed.csv", index=False)
+
+    #  Nötr Sınıf Hata Analizi
+    neutral_true = error_df[error_df["true_label"] == "Neutral"]
+    neutral_confused_tfidf = (neutral_true["tfidf_pred"] != "Neutral").sum()
+    neutral_confused_lstm = (neutral_true["lstm_pred"] != "Neutral").sum()
+
+    error_summary = pd.DataFrame([
+        {"Durum": "BiLSTM Doğru Bildi, TF-IDF Yanıldı (BiLSTM Wins)", "Tweet Sayısı": len(lstm_wins)},
+        {"Durum": "TF-IDF Doğru Bildi, BiLSTM Yanıldı (TF-IDF Wins)", "Tweet Sayısı": len(tfidf_wins)},
+        {"Durum": "İki Modelin de Yanıldığı Tweetler (Both Failed)", "Tweet Sayısı": len(both_failed)},
+        {"Durum": "Gerçek Nötr Olup TF-IDF'in Yanıldığı Tweetler", "Tweet Sayısı": neutral_confused_tfidf},
+        {"Durum": "Gerçek Nötr Olup BiLSTM'in Yanıldığı Tweetler", "Tweet Sayısı": neutral_confused_lstm},
+    ])
+    print(error_summary.to_string(index=False))
+    error_summary.to_csv(config.OUTPUTS_DIR / "error_analysis_summary.csv", index=False)
