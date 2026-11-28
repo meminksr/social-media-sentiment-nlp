@@ -40,7 +40,7 @@ class BiLSTMClassifier(nn.Module):
         if embedding_matrix is not None:
             self.embedding = nn.Embedding.from_pretrained(
                 torch.tensor(embedding_matrix, dtype=torch.float32),
-                freeze=False,      # Fine-tuning açık: Word2Vec vektörleri duyguya göre ince ayarlanır
+                freeze=False,      # Fine-tuning açık: Word2Vec vektörleri duyguya göre ince ayarla
                 padding_idx=0,
             )
         else:
@@ -64,7 +64,6 @@ class BiLSTMClassifier(nn.Module):
         emb = self.embed_dropout(self.embedding(x))
         lstm_out, _ = self.lstm(emb)                  # (Batch, MaxLen, Hidden*2)
 
-        # Maskeli ortalama havuzlama (Masked Mean Pooling)
         summed = (lstm_out * mask).sum(dim=1)
         counts = mask.sum(dim=1).clamp(min=1.0)
         pooled = summed / counts
@@ -206,7 +205,6 @@ def train_w2v_lstm(train_tokens, y_train, val_tokens, y_val, label_names):
                 print(f"  Early Stopping tetiklendi ({epoch}. epoch).")
                 break
 
-    # Eğitim grafiğini kaydet
     fig, axes = plt.subplots(1, 2, figsize=(12, 4))
     axes[0].plot(history["train_loss"], label="Train Loss", marker="o")
     axes[0].plot(history["val_loss"], label="Val Loss", marker="o")

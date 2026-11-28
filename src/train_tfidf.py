@@ -15,7 +15,7 @@ def train_tfidf_models(train_texts, y_train, val_texts, y_val):
         sublinear_tf=True,
     )
 
-    # Sadece train üzerinde fit, val üzerinde sadece transform!
+    # Sadece train üzerinde fit, val üzerinde sadece transform
     X_train = vectorizer.fit_transform(train_texts)
     X_val = vectorizer.transform(val_texts)
 

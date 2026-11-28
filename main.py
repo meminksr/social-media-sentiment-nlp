@@ -37,11 +37,10 @@ def run_eda(train_df, label_names):
 
 
 def main():
-    # Faz 1: Veri Yükleme ve EDA
+
     train_df, val_df, test_df, label_names = load_data()
     run_eda(train_df, label_names)
 
-    # Faz 2: Ön İşleme
     print("\n--- [FAZ 2] Metin Ön İşleme ---")
     prep = TextPreprocessor()
     train_clean = [prep.clean_text(t) for t in train_df["text"]]
@@ -55,20 +54,17 @@ def main():
     val_tokens = [t.split() for t in val_clean]
     test_tokens = [t.split() for t in test_clean]
 
-    # Faz 3: TF-IDF Modeli
     best_tfidf_name = train_tfidf_models(
         train_clean, train_df["label"].values,
         val_clean, val_df["label"].values,
     )
 
-    # Faz 4: Word2Vec + BiLSTM Modeli
     train_w2v_lstm(
         train_tokens, train_df["label"].values,
         val_tokens, val_df["label"].values,
         label_names,
     )
 
-    # Faz 5: Test ve Hata Analizi
     evaluate_all(
         test_df["text"].values,
         test_clean,

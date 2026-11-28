@@ -4,7 +4,7 @@ from nltk.corpus import stopwords
 
 
 class TextPreprocessor:
-    # Duyguyu tersine çeviren kelimeleri kesinlikle silmiyoruz
+    # Duyguyu tersine çevir
     NEGATION_WORDS = {
         "no", "nor", "not", "never",
         "don", "don't", "ain", "aren", "aren't", "couldn", "couldn't",
@@ -28,7 +28,7 @@ class TextPreprocessor:
         text = str(text).lower()
         text = re.sub(r"http\S+|www\.\S+", " ", text)   # Linkleri kaldır
         text = re.sub(r"@\w+", " ", text)               # @user mentionlarını kaldır
-        text = re.sub(r"#", "", text)                   # #happy -> happy (anlamı koru)
+        text = re.sub(r"#", "", text)                   # #happy -> happy anlamı koru
         text = re.sub(r"[^a-z'\s]", " ", text)          # Harf ve kesme işareti dışını sil
         text = re.sub(r"\s+'\s*|\s*'\s+", " ", text)    # Tek başına kalan kesmeleri temizle
 

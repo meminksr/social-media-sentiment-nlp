@@ -28,12 +28,12 @@ def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_na
     print("\n--- [FAZ 5] Test Seti Değerlendirme ve Karşılaştırma ---")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    # 1. TF-IDF Tahminleri
+    #  TF-IDF Tahminleri
     vectorizer = joblib.load(config.MODELS_DIR / "tfidf_vectorizer.joblib")
     tfidf_model = joblib.load(config.MODELS_DIR / "best_tfidf_model.joblib")
     tfidf_preds = tfidf_model.predict(vectorizer.transform(test_clean_texts))
 
-    # 2. Word2Vec + BiLSTM Tahminleri
+    #  Word2Vec + BiLSTM Tahminleri
     ckpt = torch.load(config.MODELS_DIR / "bilstm_checkpoint.pt", map_location=device, weights_only=False)
     label_names = ckpt["label_names"]
 
@@ -58,7 +58,6 @@ def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_na
             logits = lstm_model(batch_x.to(device))
             lstm_preds.extend(logits.argmax(dim=1).cpu().numpy())
 
-    # 3. Karşılaştırma Tablosu
     results_df = pd.DataFrame([
         _compute_metrics(y_test, tfidf_preds, f"TF-IDF + {tfidf_name}"),
         _compute_metrics(y_test, lstm_preds, "Word2Vec + BiLSTM"),
@@ -66,7 +65,7 @@ def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_na
     print("\n" + results_df.to_string(index=False))
     results_df.to_csv(config.OUTPUTS_DIR / "model_comparison.csv", index=False)
 
-    # 4. Yan Yana Confusion Matrix Görseli
+    # Yan Yana Confusion Matrix Görseli
     fig, axes = plt.subplots(1, 2, figsize=(12, 5))
     for ax, preds, title in [
         (axes[0], tfidf_preds, f"TF-IDF + {tfidf_name}"),
@@ -82,7 +81,7 @@ def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_na
     plt.savefig(config.OUTPUTS_DIR / "confusion_matrices.png", dpi=150)
     plt.close()
 
-    # 5. Word2Vec Anlamsal Benzerlik Testi (Rapor için kanıt)
+    #  Word2Vec Anlamsal Benzerlik Testi
     w2v = Word2Vec.load(str(config.MODELS_DIR / "word2vec.model"))
     print("\n--- Word2Vec Anlam Testi (En Yakın 5 Kelime) ---")
     for probe in ["happy", "good", "bad", "love", "sad"]:
@@ -90,7 +89,7 @@ def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_na
             similars = [f"{w} ({s:.2f})" for w, s in w2v.wv.most_similar(probe, topn=5)]
             print(f"  '{probe}' -> {', '.join(similars)}")
 
-    # 6. Hata Analizi (TF-IDF'in yanılıp LSTM'in bildiği örnekler)
+    # Hata Analizi
     error_df = pd.DataFrame({
         "tweet": test_raw_texts,
         "true_label": [label_names[i] for i in y_test],

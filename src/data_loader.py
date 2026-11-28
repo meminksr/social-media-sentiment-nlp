@@ -21,7 +21,7 @@ def load_data():
             f"Dosyanı 'data/' klasörüne koyup config.py içindeki LOCAL_FILE_PATH ayarını güncelle."
         )
 
-    # Dosya uzantısına göre otomatik okuma
+    # Dosya uzantısına oku
     suffix = path.suffix.lower()
     if suffix == ".csv":
         df = pd.read_csv(path)
@@ -32,7 +32,7 @@ def load_data():
     else:
         raise ValueError(f"Desteklenmeyen dosya formatı: {suffix}")
 
-    # Gerekli sütunları seç, boş kayıtları temizle
+    # Gerekli sütunları seç
     df = df[[config.TEXT_COL, config.LABEL_COL]].dropna().copy()
     df.columns = ["text", "label"]
     df["text"] = df["text"].astype(str)

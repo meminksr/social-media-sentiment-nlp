@@ -115,8 +115,6 @@ def render_prediction_card(title: str, label: str, probs: np.ndarray, label_name
     ).set_index("Duygu")
     st.bar_chart(prob_df)
 
-
-# === UYGULAMA BAŞLIĞI ===
 st.title("💬 Sosyal Medya Paylaşımlarında Duygu Sınıflandırması")
 st.caption("TweetEval (İngilizce) | TF-IDF + Klasik ML vs. Word2Vec + PyTorch BiLSTM")
 
@@ -134,7 +132,6 @@ tab1, tab2, tab3 = st.tabs([
     "🧠 Word2Vec Anlam Kaşifi",
 ])
 
-# === SEKME 1: CANLI ANALİZ ===
 with tab1:
     st.subheader("Hızlı Test Örnekleri")
     examples = {
@@ -195,7 +192,6 @@ with tab1:
                         f"**TF-IDF → {tfidf_label}**, **BiLSTM → {lstm_label}**."
                     )
 
-# === SEKME 2: METRİKLER VE GRAFİKLER ===
 with tab2:
     comp_path = config.OUTPUTS_DIR / "model_comparison.csv"
     if comp_path.exists():
@@ -224,7 +220,6 @@ with tab2:
         st.subheader("Hata Analizi: TF-IDF Yanıldı, BiLSTM Doğru Bildi")
         st.dataframe(pd.read_csv(err_path).head(15), use_container_width=True, hide_index=True)
 
-# === SEKME 3: WORD2VEC KAŞİFİ ===
 with tab3:
     st.subheader("Eğitilmiş Word2Vec Kelime Vektörü Sorgulama")
     st.write("Modelin tweetlerden öğrendiği anlamsal yakınlıkları test edin (küçük harfle İngilizce kelime girin).")
