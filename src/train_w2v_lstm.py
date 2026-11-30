@@ -1,3 +1,11 @@
+"""
+Word2Vec ve Self-Attention Destekli BiLSTM Modeli Eğitim Modülü.
+
+Tweet korpusu üzerinde Skip-Gram Word2Vec modeli eğitir ve PyTorch
+çift yönlü LSTM (BiLSTM) ile Bahdanau Context Attention katmanını kurup eğitir.
+"""
+
+from typing import List, Tuple, Dict, Any, Optional
 from collections import Counter
 import numpy as np
 import matplotlib
@@ -13,21 +21,29 @@ import config
 
 
 class TweetDataset(Dataset):
-    def __init__(self, token_lists, labels, word2idx, max_len):
+    """PyTorch için tweet dizilerini ve etiketlerini tensöre çeviren Dataset sınıfı."""
+
+    def __init__(
+        self,
+        token_lists: List[List[str]],
+        labels: np.ndarray,
+        word2idx: Dict[str, int],
+        max_len: int
+    ) -> None:
         self.sequences = [self._encode(toks, word2idx, max_len) for toks in token_lists]
         self.labels = labels
 
     @staticmethod
-    def _encode(tokens, word2idx, max_len):
+    def _encode(tokens: List[str], word2idx: Dict[str, int], max_len: int) -> List[int]:
         ids = [word2idx.get(t, 1) for t in tokens[:max_len]]  # 1 = <UNK>
         if len(ids) < max_len:
             ids += [0] * (max_len - len(ids))                 # 0 = <PAD>
         return ids
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.labels)
 
-    def __getitem__(self, idx):
+    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor]:
         return (
             torch.tensor(self.sequences[idx], dtype=torch.long),
             torch.tensor(self.labels[idx], dtype=torch.long),
@@ -36,11 +52,13 @@ class TweetDataset(Dataset):
 
 class SelfAttention(nn.Module):
     """
-    Additive / Context Attention (Bahdanau-style)
-    BiLSTM çıktısındaki her kelime adımına önem ağırlığı (attention weight) atar.
-    Böylece tüm kelimeleri düz ortalamak yerine, duygu taşıyan kelimelere odaklanır.
+    Bahdanau-style Additive Context Attention Mekanizması.
+
+    BiLSTM çıkışındaki tüm kelime adımlarına dinamik bir önem katsayısı (attention weight) atar.
+    Böylece düz ortalama yerine duygu taşıyan kritik kelimeler öne çıkarılır.
     """
-    def __init__(self, hidden_dim):
+
+    def __init__(self, hidden_dim: int) -> None:
         super().__init__()
         self.projection = nn.Sequential(
             nn.Linear(hidden_dim, hidden_dim // 2),
@@ -48,23 +66,37 @@ class SelfAttention(nn.Module):
             nn.Linear(hidden_dim // 2, 1, bias=False),
         )
 
-    def forward(self, lstm_output, mask=None):
+    def forward(
+        self,
+        lstm_output: torch.Tensor,
+        mask: Optional[torch.Tensor] = None
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
         # lstm_output: (batch_size, seq_len, hidden_dim)
         scores = self.projection(lstm_output).squeeze(-1)  # (batch_size, seq_len)
         if mask is not None:
             scores = scores.masked_fill(~mask, -1e9)
-        weights = torch.softmax(scores, dim=-1)           # (batch_size, seq_len)
+
+        weights = torch.softmax(scores, dim=-1)            # (batch_size, seq_len)
         context = torch.bmm(weights.unsqueeze(1), lstm_output).squeeze(1)  # (batch_size, hidden_dim)
         return context, weights
 
 
 class BiLSTMClassifier(nn.Module):
-    def __init__(self, vocab_size, embed_dim, hidden_dim, num_classes, embedding_matrix=None):
+    """Çift Yönlü LSTM ve Self-Attention tabanlı metin sınıflandırma modeli."""
+
+    def __init__(
+        self,
+        vocab_size: int,
+        embed_dim: int,
+        hidden_dim: int,
+        num_classes: int,
+        embedding_matrix: Optional[np.ndarray] = None
+    ) -> None:
         super().__init__()
         if embedding_matrix is not None:
             self.embedding = nn.Embedding.from_pretrained(
                 torch.tensor(embedding_matrix, dtype=torch.float32),
-                freeze=False,      # Fine-tuning açık: Word2Vec vektörleri duyguya göre ince ayarla
+                freeze=False,      # Fine-tuning serbest: Word2Vec vektörleri duyguya göre ince ayarlanır
                 padding_idx=0,
             )
         else:
@@ -78,32 +110,40 @@ class BiLSTMClassifier(nn.Module):
             batch_first=True,
             bidirectional=True,
         )
-        # Çift yönlü LSTM olduğu için hidden_dim * 2
+        # Çift yönlü LSTM çıkışı hidden_dim * 2 boyutundadır
         self.attention = SelfAttention(hidden_dim * 2)
         self.classifier = nn.Sequential(
             nn.Dropout(0.3),
             nn.Linear(hidden_dim * 2, num_classes),
         )
 
-    def forward(self, x, return_attention=False):
+    def forward(
+        self,
+        x: torch.Tensor,
+        return_attention: bool = False
+    ) -> Any:
         mask = (x != 0)                               # Gerçek kelimeler True, <PAD> False
         emb = self.embed_dropout(self.embedding(x))
         lstm_out, _ = self.lstm(emb)                  # (Batch, MaxLen, Hidden*2)
         context, attn_weights = self.attention(lstm_out, mask)
         logits = self.classifier(context)
+
         if return_attention:
             return logits, attn_weights
         return logits
 
 
-def build_vocab_and_embedding(train_tokens):
+def build_vocab_and_embedding(
+    train_tokens: List[List[str]]
+) -> Tuple[Dict[str, int], np.ndarray]:
+    """Word2Vec modelini eğitir ve kelime sözlüğü ile embedding matrisini üretir."""
     print("\n--- [FAZ 4A] Word2Vec Eğitimi ve Embedding Matrisi ---")
     w2v = Word2Vec(
         sentences=train_tokens,
         vector_size=config.W2V_EMBED_DIM,
         window=config.W2V_WINDOW,
         min_count=config.W2V_MIN_COUNT,
-        sg=1,
+        sg=1,  # Skip-Gram mimarisi
         workers=4,
         epochs=config.W2V_EPOCHS,
         seed=config.SEED,
@@ -131,7 +171,14 @@ def build_vocab_and_embedding(train_tokens):
     return word2idx, embedding_matrix
 
 
-def train_w2v_lstm(train_tokens, y_train, val_tokens, y_val, label_names):
+def train_w2v_lstm(
+    train_tokens: List[List[str]],
+    y_train: np.ndarray,
+    val_tokens: List[List[str]],
+    y_val: np.ndarray,
+    label_names: List[str]
+) -> None:
+    """BiLSTM modelini eğitir, early stopping uygular ve en iyi checkpoint'i kaydeder."""
     torch.manual_seed(config.SEED)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"\n--- [FAZ 4B] PyTorch BiLSTM Eğitimi (Cihaz: {device}) ---")
@@ -158,12 +205,12 @@ def train_w2v_lstm(train_tokens, y_train, val_tokens, y_val, label_names):
         embedding_matrix=embedding_matrix,
     ).to(device)
 
-    # Sınıf dengesizliği için ağırlıklı kayıp fonksiyonu
+    # Sınıf dengesizliği için dengeli ağırlık vektörü
     weights = compute_class_weight("balanced", classes=np.arange(num_classes), y=y_train)
     criterion = nn.CrossEntropyLoss(weight=torch.tensor(weights, dtype=torch.float32, device=device))
     optimizer = torch.optim.AdamW(model.parameters(), lr=config.LEARNING_RATE, weight_decay=1e-4)
 
-    history = {"train_loss": [], "val_loss": [], "val_f1": []}
+    history: Dict[str, List[float]] = {"train_loss": [], "val_loss": [], "val_f1": []}
     best_val_loss = float("inf")
     patience_counter = 0
 
@@ -197,7 +244,7 @@ def train_w2v_lstm(train_tokens, y_train, val_tokens, y_val, label_names):
                 val_true.extend(batch_y.cpu().numpy())
 
         avg_val_loss = total_val_loss / len(val_loader.dataset)
-        val_f1 = f1_score(val_true, val_preds, average="macro")
+        val_f1 = float(f1_score(val_true, val_preds, average="macro"))
 
         history["train_loss"].append(avg_train_loss)
         history["val_loss"].append(avg_val_loss)
@@ -208,7 +255,7 @@ def train_w2v_lstm(train_tokens, y_train, val_tokens, y_val, label_names):
             f"Train Loss: {avg_train_loss:.4f} | Val Loss: {avg_val_loss:.4f} | Val Macro F1: {val_f1:.4f}"
         )
 
-        # Early Stopping ve en iyi checkpoint'i kaydetme
+        # Early Stopping ve En İyi Model Kaydı
         if avg_val_loss < best_val_loss:
             best_val_loss = avg_val_loss
             patience_counter = 0
@@ -231,6 +278,7 @@ def train_w2v_lstm(train_tokens, y_train, val_tokens, y_val, label_names):
                 print(f"  Early Stopping tetiklendi ({epoch}. epoch).")
                 break
 
+    # Eğitim grafiklerini kaydet
     fig, axes = plt.subplots(1, 2, figsize=(12, 4))
     axes[0].plot(history["train_loss"], label="Train Loss", marker="o")
     axes[0].plot(history["val_loss"], label="Val Loss", marker="o")

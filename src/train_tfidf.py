@@ -1,3 +1,12 @@
+"""
+TF-IDF ve Klasik Makine Öğrenmesi Modelleri Eğitim Modülü.
+
+N-Gram TF-IDF özniteliklerini çıkarır, Logistic Regression ve LinearSVC
+modellerini eğitir ve doğrulama kümesinde en iyi modeli seçerek kaydeder.
+"""
+
+from typing import List, Optional
+import numpy as np
 import joblib
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
@@ -6,7 +15,24 @@ from sklearn.metrics import f1_score
 import config
 
 
-def train_tfidf_models(train_texts, y_train, val_texts, y_val):
+def train_tfidf_models(
+    train_texts: List[str],
+    y_train: np.ndarray,
+    val_texts: List[str],
+    y_val: np.ndarray
+) -> str:
+    """
+    TF-IDF vektörleştiriciyi fit eder ve klasik ML modellerini eğitir.
+
+    Args:
+        train_texts (List[str]): Eğitim metinleri.
+        y_train (np.ndarray): Eğitim etiketleri.
+        val_texts (List[str]): Doğrulama metinleri.
+        y_val (np.ndarray): Doğrulama etiketleri.
+
+    Returns:
+        str: En yüksek Validation Macro F1 skorunu alan modelin adı.
+    """
     print("\n--- [FAZ 3] TF-IDF + Klasik ML Eğitimi ---")
 
     vectorizer = TfidfVectorizer(
@@ -15,7 +41,7 @@ def train_tfidf_models(train_texts, y_train, val_texts, y_val):
         sublinear_tf=True,
     )
 
-    # Sadece train üzerinde fit, val üzerinde sadece transform
+    # Veri sızıntısını önlemek için: Sadece train üzerinde fit, val üzerinde transform
     X_train = vectorizer.fit_transform(train_texts)
     X_val = vectorizer.transform(val_texts)
 
@@ -28,12 +54,14 @@ def train_tfidf_models(train_texts, y_train, val_texts, y_val):
         ),
     }
 
-    best_name, best_model, best_f1 = None, None, -1.0
+    best_name: Optional[str] = None
+    best_model = None
+    best_f1: float = -1.0
 
     for name, clf in candidates.items():
         clf.fit(X_train, y_train)
         val_preds = clf.predict(X_val)
-        macro_f1 = f1_score(y_val, val_preds, average="macro")
+        macro_f1 = float(f1_score(y_val, val_preds, average="macro"))
         print(f"  {name} -> Validation Macro F1: {macro_f1:.4f}")
 
         if macro_f1 > best_f1:
@@ -41,8 +69,9 @@ def train_tfidf_models(train_texts, y_train, val_texts, y_val):
             best_name = name
             best_model = clf
 
+    # En iyi modeli ve vektörleştiriciyi diske kaydet
     joblib.dump(vectorizer, config.MODELS_DIR / "tfidf_vectorizer.joblib")
     joblib.dump(best_model, config.MODELS_DIR / "best_tfidf_model.joblib")
     print(f"  En iyi TF-IDF modeli kaydedildi: {best_name} (Val Macro F1: {best_f1:.4f})")
 
-    return best_name
+    return str(best_name)

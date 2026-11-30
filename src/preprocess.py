@@ -1,3 +1,11 @@
+"""
+Metin Ön İşleme (Preprocessing) Modülü.
+
+Sosyal medya paylaşımlarındaki gürültüyü ayıklarken; emojileri (demojize),
+ASCII ifadeleri ve olumsuzluk bildiren ekleri (negation) koruyan sınıfı içerir.
+"""
+
+from typing import List, Set
 import re
 import nltk
 from nltk.corpus import stopwords
@@ -5,8 +13,12 @@ import emoji
 
 
 class TextPreprocessor:
+    """
+    Twitter paylaşımları için özelleştirilmiş metin ön işleme sınıfı.
+    """
+
     # Duyguyu tersine çeviren kelimeler (stopword listesinden muaf tutulur)
-    NEGATION_WORDS = {
+    NEGATION_WORDS: Set[str] = {
         "no", "nor", "not", "never",
         "don", "don't", "ain", "aren", "aren't", "couldn", "couldn't",
         "didn", "didn't", "doesn", "doesn't", "hadn", "hadn't",
@@ -17,7 +29,7 @@ class TextPreprocessor:
     }
 
     # Sosyal medyada yaygın kullanılan ASCII ifadelerin duygu karşılıkları
-    EMOTICON_MAP = {
+    EMOTICON_MAP: dict[str, str] = {
         ":)": " happy ",
         ":-)": " happy ",
         ":D": " laugh ",
@@ -34,7 +46,8 @@ class TextPreprocessor:
         ":'(": " crying ",
     }
 
-    DEFAULT_ENGLISH_STOPS = {
+    # Çevrimdışı veya ağ kısıtlı ortamlarda NLTK yedeği
+    DEFAULT_ENGLISH_STOPS: Set[str] = {
         "i", "me", "my", "myself", "we", "our", "ours", "ourselves", "you", "your", "yours",
         "yourself", "yourselves", "he", "him", "his", "himself", "she", "her", "hers",
         "herself", "it", "its", "itself", "they", "them", "their", "theirs", "themselves",
@@ -49,7 +62,8 @@ class TextPreprocessor:
         "s", "t", "can", "will", "just", "should", "now",
     }
 
-    def __init__(self):
+    def __init__(self) -> None:
+        """Stopwords havuzunu yükler ve olumsuzluk kelimelerini muaf tutar."""
         try:
             base_stops = set(stopwords.words("english"))
         except Exception:
@@ -59,38 +73,56 @@ class TextPreprocessor:
             except Exception:
                 base_stops = self.DEFAULT_ENGLISH_STOPS
 
-        self.stop_words = base_stops - self.NEGATION_WORDS
+        self.stop_words: Set[str] = base_stops - self.NEGATION_WORDS
 
     def clean_text(self, text: str) -> str:
+        """
+        Ham tweet metnini temizler, emojileri ve negasyonları korur.
+
+        Args:
+            text (str): Temizlenecek ham tweet metni.
+
+        Returns:
+            str: Normalize edilmiş ve temizlenmiş metin dizgisi.
+        """
         text = str(text)
 
-        #  URL ve kullanıcı bahsetmelerini (@mention) kaldır
+        # 1. URL ve kullanıcı bahsetmelerini (@mention) kaldır
         text = re.sub(r"http\S+|www\.\S+", " ", text)
         text = re.sub(r"@\w+", " ", text)
 
-        #  ASCII İfadeleri (Emoticons) kelimelere çevir
+        # 2. ASCII İfadeleri (Emoticons) kelimelere çevir
         for emo, word in self.EMOTICON_MAP.items():
             text = text.replace(emo, word)
 
-        #  Unicode Emojileri metne dönüştür (örn: 😡 -> :enraged_face: -> enraged face)
+        # 3. Unicode Emojileri metne dönüştür (örn: 😡 -> :enraged_face: -> enraged face)
         text = emoji.demojize(text, delimiters=(" ", " "))
         text = text.replace("_", " ")
 
         text = text.lower()
 
-        # Ardışık harf uzatmalarını normalize et (örn: sooooo goooood -> soo good)
+        # 4. Ardışık harf uzatmalarını normalize et (örn: sooooo goooood -> soo good)
         text = re.sub(r"(.)\1{2,}", r"\1\1", text)
 
-        #  Hashtag işaretini kaldır, etiketi koru (#happy -> happy)
+        # 5. Hashtag işaretini kaldır, etiketi koru (#happy -> happy)
         text = re.sub(r"#", "", text)
 
-        # Harf ve kesme işareti dışındaki karakterleri temizle
+        # 6. Harf ve kesme işareti dışındaki karakterleri temizle
         text = re.sub(r"[^a-z'\s]", " ", text)
         text = re.sub(r"\s+'\s*|\s*'\s+", " ", text)
 
-        #  Stopword filtreleme ve kısa token temizliği
+        # 7. Stopword filtreleme ve kısa token temizliği
         tokens = [w for w in text.split() if w not in self.stop_words and len(w) > 1]
         return " ".join(tokens)
 
-    def tokenize(self, text: str) -> list[str]:
+    def tokenize(self, text: str) -> List[str]:
+        """
+        Temizlenmiş metni kelime tokenlarına ayırır.
+
+        Args:
+            text (str): İşlenecek metin.
+
+        Returns:
+            List[str]: Kelime token listesi.
+        """
         return self.clean_text(text).split()

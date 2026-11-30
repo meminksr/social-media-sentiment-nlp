@@ -1,3 +1,11 @@
+"""
+Model Değerlendirme, Karşılaştırma ve Hata Analizi Modülü.
+
+Test kümesi üzerinde TF-IDF ve BiLSTM modellerini değerlendirir, metrikleri
+hesaplar, Confusion Matrix görselini oluşturur ve çift yönlü hata analizi raporlar.
+"""
+
+from typing import List, Dict, Any
 import joblib
 import pandas as pd
 import matplotlib
@@ -7,12 +15,13 @@ import seaborn as sns
 import torch
 from torch.utils.data import DataLoader
 from gensim.models import Word2Vec
-from sklearn.metrics import accuracy_score, precision_recall_fscore_support, confusion_matrix, classification_report
+from sklearn.metrics import accuracy_score, precision_recall_fscore_support, confusion_matrix
 import config
 from src.train_w2v_lstm import TweetDataset, BiLSTMClassifier
 
 
-def _compute_metrics(y_true, y_pred, model_name):
+def _compute_metrics(y_true: Any, y_pred: Any, model_name: str) -> Dict[str, Any]:
+    """Model tahminlerine ait doğruluk, kesinlik, duyarlılık ve macro F1 metriklerini hesaplar."""
     acc = accuracy_score(y_true, y_pred)
     prec, rec, f1, _ = precision_recall_fscore_support(y_true, y_pred, average="macro", zero_division=0)
     return {
@@ -24,18 +33,25 @@ def _compute_metrics(y_true, y_pred, model_name):
     }
 
 
-def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_name):
+def evaluate_all(
+    test_raw_texts: List[str],
+    test_clean_texts: List[str],
+    test_tokens: List[List[str]],
+    y_test: Any,
+    tfidf_name: str
+) -> None:
+    """Tüm modelleri bağımsız test kümesinde değerlendirir ve sonuçları kaydeder."""
     print("\n--- [FAZ 5] Test Seti Değerlendirme ve Kapsamlı Karşılaştırma ---")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    #  TF-IDF Tahminleri
+    # 1. TF-IDF Modeli Tahminleri
     vectorizer = joblib.load(config.MODELS_DIR / "tfidf_vectorizer.joblib")
     tfidf_model = joblib.load(config.MODELS_DIR / "best_tfidf_model.joblib")
     tfidf_preds = tfidf_model.predict(vectorizer.transform(test_clean_texts))
 
-    # Word2Vec + BiLSTM (Self-Attention) Tahminleri
+    # 2. Word2Vec + BiLSTM (Self-Attention) Tahminleri
     ckpt = torch.load(config.MODELS_DIR / "bilstm_checkpoint.pt", map_location=device, weights_only=False)
-    label_names = ckpt["label_names"]
+    label_names: List[str] = ckpt["label_names"]
 
     lstm_model = BiLSTMClassifier(
         vocab_size=ckpt["vocab_size"],
@@ -67,7 +83,7 @@ def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_na
     print(results_df.to_string(index=False))
     results_df.to_csv(config.OUTPUTS_DIR / "model_comparison.csv", index=False)
 
-    # Sınıf Bazlı Detaylı Karşılaştırma Raporu (Negative, Neutral, Positive)
+    # Sınıf Bazlı Detaylı Metrikler
     prec_tfidf, rec_tfidf, f1_tfidf, sup = precision_recall_fscore_support(y_test, tfidf_preds, average=None)
     prec_lstm, rec_lstm, f1_lstm, _ = precision_recall_fscore_support(y_test, lstm_preds, average=None)
 
@@ -88,7 +104,7 @@ def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_na
     print(class_metrics_df.to_string(index=False))
     class_metrics_df.to_csv(config.OUTPUTS_DIR / "class_metrics_comparison.csv", index=False)
 
-    # Yan Yana Confusion Matrix Görseli
+    # Karşılaştırmalı Confusion Matrix Görseli
     fig, axes = plt.subplots(1, 2, figsize=(12, 5))
     for ax, preds, title in [
         (axes[0], tfidf_preds, f"TF-IDF + {tfidf_name}"),
@@ -112,7 +128,7 @@ def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_na
             similars = [f"{w} ({s:.2f})" for w, s in w2v.wv.most_similar(probe, topn=5)]
             print(f"  '{probe}' -> {', '.join(similars)}")
 
-    #  KAPSAMLI VE ÇİFT YÖNLÜ HATA ANALİZİ
+    # 3. Kapsamlı ve Çift Yönlü Hata Analizi
     print("\n--- Kapsamlı Hata Analizi ve Nötr Sınıf İncelemesi ---")
     error_df = pd.DataFrame({
         "tweet": test_raw_texts,
@@ -121,22 +137,22 @@ def evaluate_all(test_raw_texts, test_clean_texts, test_tokens, y_test, tfidf_na
         "lstm_pred": [label_names[i] for i in lstm_preds],
     })
 
-    #  BiLSTM Kazandı (TF-IDF Yanıldı, BiLSTM Doğru Bildi)
+    # A) BiLSTM Kazandı
     lstm_wins = error_df[(error_df["tfidf_pred"] != error_df["true_label"]) & (error_df["lstm_pred"] == error_df["true_label"])]
     lstm_wins.to_csv(config.OUTPUTS_DIR / "error_analysis_lstm_wins.csv", index=False)
 
-    #  TF-IDF Kazandı (BiLSTM Yanıldı, TF-IDF Doğru Bildi)
+    # B) TF-IDF Kazandı
     tfidf_wins = error_df[(error_df["tfidf_pred"] == error_df["true_label"]) & (error_df["lstm_pred"] != error_df["true_label"])]
     tfidf_wins.to_csv(config.OUTPUTS_DIR / "error_analysis_tfidf_wins.csv", index=False)
 
-    # İki Modelin de Yanıldığı Örnekler (Zor/Sarkastik tweetler)
+    # C) İki Modelin de Yanıldığı Örnekler
     both_failed = error_df[(error_df["tfidf_pred"] != error_df["true_label"]) & (error_df["lstm_pred"] != error_df["true_label"])]
     both_failed.to_csv(config.OUTPUTS_DIR / "error_analysis_both_failed.csv", index=False)
 
-    #  Nötr Sınıf Hata Analizi
+    # D) Nötr Sınıf Analizi
     neutral_true = error_df[error_df["true_label"] == "Neutral"]
-    neutral_confused_tfidf = (neutral_true["tfidf_pred"] != "Neutral").sum()
-    neutral_confused_lstm = (neutral_true["lstm_pred"] != "Neutral").sum()
+    neutral_confused_tfidf = int((neutral_true["tfidf_pred"] != "Neutral").sum())
+    neutral_confused_lstm = int((neutral_true["lstm_pred"] != "Neutral").sum())
 
     error_summary = pd.DataFrame([
         {"Durum": "BiLSTM Doğru Bildi, TF-IDF Yanıldı (BiLSTM Wins)", "Tweet Sayısı": len(lstm_wins)},

@@ -1,3 +1,13 @@
+"""
+Streamlit Web Arayüzü Modülü.
+
+TweetEval duygu analizi modelleri için interaktif web paneli sağlar:
+- Canlı Tweet Analizi & Attention Isı Haritası (Heatmap)
+- Model Karşılaştırma & Confusion Matrix Grafikleri
+- Word2Vec Kelime Vektörü Semantik Kaşifi
+"""
+
+from typing import List, Tuple, Dict, Any
 import joblib
 import numpy as np
 import pandas as pd
@@ -9,26 +19,29 @@ import config
 from src.preprocess import TextPreprocessor
 from src.train_w2v_lstm import BiLSTMClassifier
 
+# Sayfa Yapılandırması
 st.set_page_config(
     page_title="TweetEval Duygu Sınıflandırması",
     page_icon="💬",
     layout="wide",
 )
 
-SENTIMENT_STYLES = {
-    "Negative": ("🔴 Negative (Olumsuz)", "#ff4b4b"),
-    "Neutral": ("🟡 Neutral (Nötr)", "#f0ad4e"),
-    "Positive": ("🟢 Positive (Olumlu)", "#21c354"),
+SENTIMENT_STYLES: Dict[str, Tuple[str, str]] = {
+    "Negative": ("🔴 Negative (Olumsuz)", "#ef4444"),
+    "Neutral": ("🟡 Neutral (Nötr)", "#f59e0b"),
+    "Positive": ("🟢 Positive (Olumlu)", "#22c55e"),
 }
 
 
 def _softmax(x: np.ndarray) -> np.ndarray:
+    """NumPy dizisi için sayısal olarak kararlı softmax hesaplar."""
     e = np.exp(x - np.max(x))
     return e / e.sum()
 
 
 @st.cache_resource
-def load_all_artifacts():
+def load_all_artifacts() -> Dict[str, Any]:
+    """Eğitilmiş model nesnelerini ve öznitelik çıkarıcıları önbelleğe alarak yükler."""
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     preprocessor = TextPreprocessor()
@@ -63,7 +76,8 @@ def load_all_artifacts():
     }
 
 
-def predict_tfidf(clean_text: str, art: dict):
+def predict_tfidf(clean_text: str, art: Dict[str, Any]) -> Tuple[str, np.ndarray]:
+    """TF-IDF modeliyle tahmin üretir ve sınıf olasılıklarını döndürür."""
     vec = art["vectorizer"].transform([clean_text])
     model = art["tfidf_model"]
     pred_idx = int(model.predict(vec)[0])
@@ -77,7 +91,8 @@ def predict_tfidf(clean_text: str, art: dict):
     return art["label_names"][pred_idx], probs
 
 
-def predict_bilstm(tokens: list[str], art: dict):
+def predict_bilstm(tokens: List[str], art: Dict[str, Any]) -> Tuple[str, np.ndarray, np.ndarray]:
+    """BiLSTM modeliyle tahmin ve kelime bazlı Self-Attention ağırlıklarını üretir."""
     word2idx = art["word2idx"]
     max_len = art["max_len"]
 
@@ -98,7 +113,8 @@ def predict_bilstm(tokens: list[str], art: dict):
     return art["label_names"][pred_idx], probs, attn
 
 
-def render_prediction_card(title: str, label: str, probs: np.ndarray, label_names: list[str]):
+def render_prediction_card(title: str, label: str, probs: np.ndarray, label_names: List[str]) -> None:
+    """Tahmin sonucunu renkli kart ve çubuk grafik ile görselleştirir."""
     display_text, color = SENTIMENT_STYLES.get(label, (label, "#4a90e2"))
     confidence = float(np.max(probs)) * 100
 
@@ -120,17 +136,14 @@ def render_prediction_card(title: str, label: str, probs: np.ndarray, label_name
     st.bar_chart(prob_df)
 
 
-def render_attention_heatmap(tokens: list[str], attn_weights: np.ndarray, pred_label: str):
-    """
-    BiLSTM Self-Attention ağırlıklarını kelime bazlı dinamik renk yoğunluğuyla (Heatmap) görselleştirir.
-    Renk yoğunluğu ve yüzde değeri kelimenin modele olan etkisini doğrudan gösterir.
-    """
+def render_attention_heatmap(tokens: List[str], attn_weights: np.ndarray, pred_label: str) -> None:
+    """BiLSTM Self-Attention ağırlıklarını kelime bazlı dinamik ısı haritasıyla (Heatmap) sunar."""
     max_w = float(np.max(attn_weights)) if len(attn_weights) > 0 and np.max(attn_weights) > 0 else 1.0
 
     color_map = {
-        "Negative": (239, 68, 68),   # Kırmızı (Olumsuz duygu odağı)
-        "Positive": (34, 197, 94),   # Yeşil (Olumlu duygu odağı)
-        "Neutral": (245, 158, 11),   # Turuncu/Amber (Nötr / Bilgi odağı)
+        "Negative": (239, 68, 68),   # Kırmızı
+        "Positive": (34, 197, 94),   # Yeşil
+        "Neutral": (245, 158, 11),   # Amber / Turuncu
     }
     r, g, b = color_map.get(pred_label, (59, 130, 246))
 
@@ -161,30 +174,32 @@ def render_attention_heatmap(tokens: list[str], attn_weights: np.ndarray, pred_l
     st.html(container_html)
 
 
+# === UYGULAMA GÖVDESİ ===
 st.title("💬 Sosyal Medya Paylaşımlarında Duygu Sınıflandırması")
-st.caption("TweetEval | TF-IDF + Linear Classifier vs. Word2Vec + BiLSTM (Self-Attention)")
+st.caption("TweetEval (İngilizce) | TF-IDF vs. Word2Vec + BiLSTM (Self-Attention & Heatmap)")
 
 try:
     artifacts = load_all_artifacts()
 except FileNotFoundError as e:
-    st.error(f"Model dosyaları henüz oluşturulmadı veya eksik. Önce `main.py` dosyasını çalıştırın.\n\nDetay: {e}")
+    st.error(f"Model dosyaları bulunamadı. Lütfen önce `main.py` dosyasını çalıştırın.\n\nDetay: {e}")
     st.stop()
 
 tfidf_cls_name = type(artifacts["tfidf_model"]).__name__
 
 tab1, tab2, tab3 = st.tabs([
-    "🔍 Canlı Tweet Analizi & Attention",
+    "🔍 Canlı Tweet Analizi & Heatmap",
     "📊 Kapsamlı Karşılaştırma & Hata Analizi",
     "🧠 Word2Vec Anlam Kaşifi",
 ])
 
+# ----------------- TAB 1: CANLI TWEET ANALİZİ -----------------
 with tab1:
     st.subheader("Hızlı Test Örnekleri (Emojili & İfadeli)")
     examples = {
         "Olumlu (Emoji)": "I absolutely love this new album, best thing I heard all year! 😍🔥 #excited",
         "Olumsuz (Emoji + Negation)": "I am not happy with this terrible service at all, never buying again 😡 :(",
         "Uzatılmış Kelime (Normalizasyon)": "This movie was sooooo boring and disappointing, I literally fell asleep... 😴",
-        "Nötr (Bilgilendirici Tweet)": "@user The Champions League match starts at 8 PM tonight in London http://t.co/xyz",
+        "Nötr (Haber Tweeti)": "@user The Champions League match starts at 8 PM tonight in London http://t.co/xyz",
     }
 
     btn_cols = st.columns(len(examples))
@@ -209,7 +224,7 @@ with tab1:
             if not tokens:
                 st.warning("Temizlik sonrası analiz edilecek anlamlı kelime kalmadı.")
             else:
-                with st.expander("🧹 Gelişmiş Ön İşleme (Preprocessing & Demojize) Çıktısını Gör", expanded=True):
+                with st.expander("🧹 Gelişmiş Ön İşleme (Preprocessing & Demojize) Çıktısını Gör", expanded=False):
                     st.write(f"**Temizlenmiş & Çözümlenmiş Metin:** `{clean}`")
                     st.write(f"**Token Listesi:** `{tokens}`")
 
@@ -238,14 +253,12 @@ with tab1:
                         f"**TF-IDF → {tfidf_label}**, **BiLSTM → {lstm_label}**."
                     )
 
-                # 1. Self-Attention Isı Haritası (Heatmap - Canlı Kelime Vurgulama)
+                # Canlı Isı Haritası (Heatmap)
                 st.markdown("#### 🔥 Canlı Attention Heatmap (Kelime Vurgulama)")
-                st.caption(
-                    "Kelimelerin üzerindeki renk yoğunluğu ve yüzde katsayısı, BiLSTM modelinin o kelimeye ayırdığı dikkat oranını gösterir:"
-                )
+                st.caption("Kelimelerin üzerindeki renk yoğunluğu ve yüzde katsayısı, BiLSTM modelinin o kelimeye ayırdığı dikkat oranını gösterir:")
                 render_attention_heatmap(tokens[:len(attn_weights)], attn_weights, lstm_label)
 
-                # 2. Sayısal Çubuk Grafik Dağılımı
+                # Sayısal Çubuk Grafik Dağılımı
                 st.markdown("##### 📊 Kelime Bazlı Sayısal Attention Dağılımı")
                 attn_df = pd.DataFrame({
                     "Kelime": tokens[:len(attn_weights)],
@@ -253,6 +266,7 @@ with tab1:
                 }).set_index("Kelime")
                 st.bar_chart(attn_df)
 
+# ----------------- TAB 2: MODEL KARŞILAŞTIRMA -----------------
 with tab2:
     comp_path = config.OUTPUTS_DIR / "model_comparison.csv"
     if comp_path.exists():
@@ -309,6 +323,7 @@ with tab2:
         st.write(f"**Toplam Bulunan Tweet Sayısı:** {len(err_df)}")
         st.dataframe(err_df.head(25), use_container_width=True, hide_index=True)
 
+# ----------------- TAB 3: WORD2VEC ANLAM KAŞİFİ -----------------
 with tab3:
     st.subheader("Eğitilmiş Word2Vec Kelime Vektörü Sorgulama")
     st.write("Modelin tweetlerden öğrendiği anlamsal yakınlıkları test edin (küçük harfle İngilizce kelime girin).")
