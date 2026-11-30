@@ -258,14 +258,6 @@ with tab1:
                 st.caption("Kelimelerin üzerindeki renk yoğunluğu ve yüzde katsayısı, BiLSTM modelinin o kelimeye ayırdığı dikkat oranını gösterir:")
                 render_attention_heatmap(tokens[:len(attn_weights)], attn_weights, lstm_label)
 
-                # Sayısal Çubuk Grafik Dağılımı
-                st.markdown("##### 📊 Kelime Bazlı Sayısal Attention Dağılımı")
-                attn_df = pd.DataFrame({
-                    "Kelime": tokens[:len(attn_weights)],
-                    "Attention Ağırlığı (%)": [round(float(a) * 100, 2) for a in attn_weights]
-                }).set_index("Kelime")
-                st.bar_chart(attn_df)
-
 # ----------------- TAB 2: MODEL KARŞILAŞTIRMA -----------------
 with tab2:
     comp_path = config.OUTPUTS_DIR / "model_comparison.csv"
