@@ -120,6 +120,47 @@ def render_prediction_card(title: str, label: str, probs: np.ndarray, label_name
     st.bar_chart(prob_df)
 
 
+def render_attention_heatmap(tokens: list[str], attn_weights: np.ndarray, pred_label: str):
+    """
+    BiLSTM Self-Attention ağırlıklarını kelime bazlı dinamik renk yoğunluğuyla (Heatmap) görselleştirir.
+    Renk yoğunluğu ve yüzde değeri kelimenin modele olan etkisini doğrudan gösterir.
+    """
+    max_w = float(np.max(attn_weights)) if len(attn_weights) > 0 and np.max(attn_weights) > 0 else 1.0
+
+    color_map = {
+        "Negative": (239, 68, 68),   # Kırmızı (Olumsuz duygu odağı)
+        "Positive": (34, 197, 94),   # Yeşil (Olumlu duygu odağı)
+        "Neutral": (245, 158, 11),   # Turuncu/Amber (Nötr / Bilgi odağı)
+    }
+    r, g, b = color_map.get(pred_label, (59, 130, 246))
+
+    spans = []
+    for tok, w in zip(tokens, attn_weights):
+        rel_intensity = float(w) / max_w
+        alpha = round(0.15 + 0.75 * rel_intensity, 2)
+        pct = round(float(w) * 100, 1)
+        border = f"border: 2px solid rgba({r},{g},{b},0.85);" if rel_intensity > 0.5 else "border: 1px solid rgba(128,128,128,0.25);"
+        font_weight = "700" if rel_intensity > 0.5 else "500"
+
+        span_html = (
+            f'<span style="display:inline-block; margin:4px; padding:6px 12px; border-radius:8px; '
+            f'background-color:rgba({r},{g},{b},{alpha}); {border} color:#0f172a; '
+            f'font-size:15px; font-weight:{font_weight}; text-align:center; vertical-align:middle;">'
+            f'{tok}'
+            f'<span style="display:block; font-size:10.5px; opacity:0.85; font-weight:600; margin-top:2px;">%{pct}</span>'
+            f'</span>'
+        )
+        spans.append(span_html)
+
+    container_html = (
+        f'<div style="padding:16px 20px; border-radius:12px; background-color:rgba(128,128,128,0.07); '
+        f'border:1px solid rgba(128,128,128,0.25); margin-top:10px; margin-bottom:14px; line-height:2.2;">'
+        f'{"".join(spans)}'
+        f'</div>'
+    )
+    st.html(container_html)
+
+
 st.title("💬 Sosyal Medya Paylaşımlarında Duygu Sınıflandırması")
 st.caption("TweetEval | TF-IDF + Linear Classifier vs. Word2Vec + BiLSTM (Self-Attention)")
 
@@ -197,12 +238,18 @@ with tab1:
                         f"**TF-IDF → {tfidf_label}**, **BiLSTM → {lstm_label}**."
                     )
 
-                # Self-Attention Ağırlıkları Görselleştirmesi
-                st.markdown("#### 🧠 BiLSTM Self-Attention Kelime Ağırlıkları")
-                st.caption("Modelin tahmin yaparken cümlenin hangi kelimelerine daha fazla odaklandığını gösterir:")
+                # 1. Self-Attention Isı Haritası (Heatmap - Canlı Kelime Vurgulama)
+                st.markdown("#### 🔥 Canlı Attention Heatmap (Kelime Vurgulama)")
+                st.caption(
+                    "Kelimelerin üzerindeki renk yoğunluğu ve yüzde katsayısı, BiLSTM modelinin o kelimeye ayırdığı dikkat oranını gösterir:"
+                )
+                render_attention_heatmap(tokens[:len(attn_weights)], attn_weights, lstm_label)
+
+                # 2. Sayısal Çubuk Grafik Dağılımı
+                st.markdown("##### 📊 Kelime Bazlı Sayısal Attention Dağılımı")
                 attn_df = pd.DataFrame({
                     "Kelime": tokens[:len(attn_weights)],
-                    "Attention Ağırlığı": [round(float(a), 4) for a in attn_weights]
+                    "Attention Ağırlığı (%)": [round(float(a) * 100, 2) for a in attn_weights]
                 }).set_index("Kelime")
                 st.bar_chart(attn_df)
 
