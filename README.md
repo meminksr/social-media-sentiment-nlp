@@ -1,5 +1,5 @@
 #  Emotion Classification in Social Media Posts
-### TweetEval (EN) | TF-IDF vs. Word2Vec + BiLSTM (Self-Attention & Canlı Heatmap)
+### TweetEval (EN) | TF-IDF vs. Word2Vec + BiLSTM (Self-Attention & Live Heatmap)
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.0%2B-orange.svg)](https://pytorch.org/)
