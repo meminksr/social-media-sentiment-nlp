@@ -59,6 +59,7 @@ def load_all_artifacts() -> Dict[str, Any]:
         embed_dim=ckpt["embed_dim"],
         hidden_dim=ckpt["hidden_dim"],
         num_classes=ckpt["num_classes"],
+        num_layers=ckpt.get("num_layers", config.NUM_LAYERS),
     ).to(device)
     lstm_model.load_state_dict(ckpt["model_state_dict"])
     lstm_model.eval()

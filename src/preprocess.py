@@ -2,33 +2,30 @@
 Metin Ön İşleme (Preprocessing) Modülü.
 
 Sosyal medya paylaşımlarındaki gürültüyü ayıklarken; emojileri (demojize),
-ASCII ifadeleri ve olumsuzluk bildiren ekleri (negation) koruyan sınıfı içerir.
+ASCII ifadeleri, İngilizce kısaltmaları (contractions), öznellik sinyallerini
+(zamirler, bağlantı/bahsetme belirteçleri, ünlem/soru ve büyük harf vurgusu)
+ve olumsuzluk yapılarını koruyan sınıfı içerir.
 """
 
 from typing import List, Set
 import re
-import nltk
-from nltk.corpus import stopwords
 import emoji
 
 
 class TextPreprocessor:
     """
-    Twitter paylaşımları için özelleştirilmiş metin ön işleme sınıfı.
+    Twitter paylaşımları için öznellik ve duygu sinyallerini koruyan ön işleme sınıfı.
     """
 
-    # Duyguyu tersine çeviren kelimeler (stopword listesinden muaf tutulur)
-    NEGATION_WORDS: Set[str] = {
-        "no", "nor", "not", "never",
-        "don", "don't", "ain", "aren", "aren't", "couldn", "couldn't",
-        "didn", "didn't", "doesn", "doesn't", "hadn", "hadn't",
-        "hasn", "hasn't", "haven", "haven't", "isn", "isn't",
-        "mightn", "mightn't", "mustn", "mustn't", "needn", "needn't",
-        "shan", "shan't", "shouldn", "shouldn't", "wasn", "wasn't",
-        "weren", "weren't", "won", "won't", "wouldn", "wouldn't",
+    CONTRACTIONS: dict[str, str] = {
+        "can't": "can not",
+        "cannot": "can not",
+        "won't": "will not",
+        "shan't": "shall not",
+        "ain't": "is not",
+        "let's": "let us",
     }
 
-    # Sosyal medyada yaygın kullanılan ASCII ifadelerin duygu karşılıkları
     EMOTICON_MAP: dict[str, str] = {
         ":)": " happy ",
         ":-)": " happy ",
@@ -46,38 +43,20 @@ class TextPreprocessor:
         ":'(": " crying ",
     }
 
-    # Çevrimdışı veya ağ kısıtlı ortamlarda NLTK yedeği
-    DEFAULT_ENGLISH_STOPS: Set[str] = {
-        "i", "me", "my", "myself", "we", "our", "ours", "ourselves", "you", "your", "yours",
-        "yourself", "yourselves", "he", "him", "his", "himself", "she", "her", "hers",
-        "herself", "it", "its", "itself", "they", "them", "their", "theirs", "themselves",
-        "what", "which", "who", "whom", "this", "that", "these", "those", "am", "is", "are",
-        "was", "were", "be", "been", "being", "have", "has", "had", "having", "do", "does",
-        "did", "doing", "a", "an", "the", "and", "but", "if", "or", "because", "as", "until",
-        "while", "of", "at", "by", "for", "with", "about", "against", "between", "into",
-        "through", "during", "before", "after", "above", "below", "to", "from", "up", "down",
-        "in", "out", "on", "off", "over", "under", "again", "further", "then", "once", "here",
-        "there", "when", "where", "why", "how", "all", "any", "both", "each", "few", "more",
-        "most", "other", "some", "such", "only", "own", "same", "so", "than", "too", "very",
-        "s", "t", "can", "will", "just", "should", "now",
+    # Yalnızca duygu ve öznellik taşımayan saf belirteç/edatları filtrele;
+    # zamirler (i, my, me, we, you) Nötr haber ile kişisel görüşü ayırdığı için korunur.
+    PURE_STOPWORDS: Set[str] = {
+        "a", "an", "the", "of", "at", "by", "from", "into",
+        "through", "during", "between", "further",
     }
 
     def __init__(self) -> None:
-        """Stopwords havuzunu yükler ve olumsuzluk kelimelerini muaf tutar."""
-        try:
-            base_stops = set(stopwords.words("english"))
-        except Exception:
-            try:
-                nltk.download("stopwords", quiet=True)
-                base_stops = set(stopwords.words("english"))
-            except Exception:
-                base_stops = self.DEFAULT_ENGLISH_STOPS
-
-        self.stop_words: Set[str] = base_stops - self.NEGATION_WORDS
+        """Minimal stopword kümesini hazırlar."""
+        self.stop_words: Set[str] = self.PURE_STOPWORDS
 
     def clean_text(self, text: str) -> str:
         """
-        Ham tweet metnini temizler, emojileri ve negasyonları korur.
+        Ham tweet metnini temizler; emojileri, kısaltmaları ve öznellik ipuçlarını korur.
 
         Args:
             text (str): Temizlenecek ham tweet metni.
@@ -85,34 +64,55 @@ class TextPreprocessor:
         Returns:
             str: Normalize edilmiş ve temizlenmiş metin dizgisi.
         """
-        text = str(text)
+        text = str(text).replace("’", "'").replace("`", "'")
 
-        # 1. URL ve kullanıcı bahsetmelerini (@mention) kaldır
-        text = re.sub(r"http\S+|www\.\S+", " ", text)
-        text = re.sub(r"@\w+", " ", text)
+        # 1. URL ve @mention sinyallerini Nötr haber ayrımı için doğal İngilizce tokenlara dönüştür
+        text = re.sub(r"http\S+|www\.\S+", " link ", text)
+        text = re.sub(r"@\w+", " mention ", text)
 
-        # 2. ASCII İfadeleri (Emoticons) kelimelere çevir
+        # 2. ASCII ifadeleri (emoticons) kelimelere çevir
         for emo, word in self.EMOTICON_MAP.items():
             text = text.replace(emo, word)
 
-        # 3. Unicode Emojileri metne dönüştür (örn: 😡 -> :enraged_face: -> enraged face)
-        text = emoji.demojize(text, delimiters=(" ", " "))
-        text = text.replace("_", " ")
+        # 3. Unicode emojileri metne dönüştür
+        text = emoji.demojize(text, delimiters=(" ", " ")).replace("_", " ")
+
+        # 4. Tamamı büyük harfli (ALL-CAPS) duygu vurgusunu kontrol et
+        caps_words = sum(1 for w in text.split() if len(w) >= 3 and w.isalpha() and w.isupper())
 
         text = text.lower()
 
-        # 4. Ardışık harf uzatmalarını normalize et (örn: sooooo goooood -> soo good)
-        text = re.sub(r"(.)\1{2,}", r"\1\1", text)
+        # 5. İngilizce kısaltmaları aç
+        for src, dst in self.CONTRACTIONS.items():
+            text = re.sub(rf"\b{re.escape(src)}\b", dst, text)
+        text = re.sub(r"n't\b", " not", text)
+        text = re.sub(r"'re\b", " are", text)
+        text = re.sub(r"'ve\b", " have", text)
+        text = re.sub(r"'ll\b", " will", text)
+        text = re.sub(r"'d\b", " would", text)
+        text = re.sub(r"'m\b", " am", text)
+        text = re.sub(r"'s\b", " ", text)
 
-        # 5. Hashtag işaretini kaldır, etiketi koru (#happy -> happy)
+        # 6. Ünlem ve soru işaretlerini bağımsız duygu şiddeti tokenı olarak ayır
+        text = re.sub(r"!+", " ! ", text)
+        text = re.sub(r"\?+", " ? ", text)
+
+        # 7. Ardışık harf uzatmalarını normalize et (sooooo -> soo)
+        text = re.sub(r"([a-z])\1{2,}", r"\1\1", text)
+
+        # 8. Hashtag işaretini kaldır, kelimeyi koru
         text = re.sub(r"#", "", text)
 
-        # 6. Harf ve kesme işareti dışındaki karakterleri temizle
-        text = re.sub(r"[^a-z'\s]", " ", text)
-        text = re.sub(r"\s+'\s*|\s*'\s+", " ", text)
+        # 9. Harf ve !/? dışındaki karakterleri temizle
+        text = re.sub(r"[^a-z!?\s]", " ", text)
 
-        # 7. Stopword filtreleme ve kısa token temizliği
-        tokens = [w for w in text.split() if w not in self.stop_words and len(w) > 1]
+        if caps_words >= 2:
+            text = text + " emphasis"
+
+        tokens = [
+            w for w in text.split()
+            if w not in self.stop_words and (len(w) > 1 or w in {"i", "!", "?"})
+        ]
         return " ".join(tokens)
 
     def tokenize(self, text: str) -> List[str]:
