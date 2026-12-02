@@ -1,7 +1,7 @@
 """
 Streamlit Web Arayüzü Modülü.
 
-TweetEval duygu analizi modelleri için interaktif web paneli sağlar:
+Sosyal medya duygu analizi modelleri için interaktif web paneli sağlar:
 - Canlı Tweet Analizi & Attention Isı Haritası (Heatmap)
 - Model Karşılaştırma & Confusion Matrix Grafikleri
 - Word2Vec Kelime Vektörü Semantik Kaşifi
@@ -21,7 +21,7 @@ from src.train_w2v_lstm import BiLSTMClassifier
 
 # Sayfa Yapılandırması
 st.set_page_config(
-    page_title="TweetEval Duygu Sınıflandırması",
+    page_title="Sosyal Medya Duygu Sınıflandırması",
     page_icon="💬",
     layout="wide",
 )
@@ -177,7 +177,7 @@ def render_attention_heatmap(tokens: List[str], attn_weights: np.ndarray, pred_l
 
 # === UYGULAMA GÖVDESİ ===
 st.title("💬 Sosyal Medya Paylaşımlarında Duygu Sınıflandırması")
-st.caption("TweetEval (İngilizce) | TF-IDF vs. Word2Vec + BiLSTM (Self-Attention & Heatmap)")
+st.caption("Twitter Sosyal Medya Korpusu (İngilizce) | TF-IDF vs. Word2Vec + BiLSTM (Self-Attention & Heatmap)")
 
 try:
     artifacts = load_all_artifacts()

@@ -1,6 +1,6 @@
 Durum,Tweet Sayısı
-"BiLSTM Doğru Bildi, TF-IDF Yanıldı (BiLSTM Wins)",782
-"TF-IDF Doğru Bildi, BiLSTM Yanıldı (TF-IDF Wins)",521
-İki Modelin de Yanıldığı Tweetler (Both Failed),1187
-Gerçek Nötr Olup TF-IDF'in Yanıldığı Tweetler,629
-Gerçek Nötr Olup BiLSTM'in Yanıldığı Tweetler,777
+"BiLSTM Doğru Bildi, TF-IDF Yanıldı (BiLSTM Wins)",836
+"TF-IDF Doğru Bildi, BiLSTM Yanıldı (TF-IDF Wins)",232
+İki Modelin de Yanıldığı Tweetler (Both Failed),490
+Gerçek Nötr Olup TF-IDF'in Yanıldığı Tweetler,499
+Gerçek Nötr Olup BiLSTM'in Yanıldığı Tweetler,303
