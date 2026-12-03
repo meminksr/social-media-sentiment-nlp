@@ -16,9 +16,9 @@ DEFAULT_LABELS: List[str] = ["Negative", "Neutral", "Positive"]
 
 
 def _stratified_split(df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Tekrarlı tweetleri ayıklar ve sınıf oranlarını koruyan 80/10/10 bölme uygular."""
+    """Tekrarlı tweetleri ve satır içi boşlukları temizler, 80/10/10 stratifiye bölme uygular."""
     clean_df = df[["text", "label"]].dropna().copy()
-    clean_df["text"] = clean_df["text"].astype(str).str.strip()
+    clean_df["text"] = clean_df["text"].astype(str).str.replace(r"\s+", " ", regex=True).str.strip()
     clean_df["_norm"] = clean_df["text"].str.lower()
     clean_df = clean_df.drop_duplicates(subset=["_norm"]).drop(columns=["_norm"]).reset_index(drop=True)
 
