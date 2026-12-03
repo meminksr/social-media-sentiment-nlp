@@ -205,7 +205,7 @@ with tab1:
 
     btn_cols = st.columns(len(examples))
     for col, (btn_label, sample_text) in zip(btn_cols, examples.items()):
-        if col.button(btn_label, use_container_width=True):
+        if col.button(btn_label, width="stretch"):
             st.session_state["tweet_input"] = sample_text
 
     tweet_text = st.text_area(
@@ -264,17 +264,17 @@ with tab2:
     comp_path = config.OUTPUTS_DIR / "model_comparison.csv"
     if comp_path.exists():
         st.subheader("1. Genel Test Seti Performansı")
-        st.dataframe(pd.read_csv(comp_path), use_container_width=True, hide_index=True)
+        st.dataframe(pd.read_csv(comp_path), width="stretch", hide_index=True)
 
     class_path = config.OUTPUTS_DIR / "class_metrics_comparison.csv"
     if class_path.exists():
         st.subheader("2. Sınıf Bazlı Performans Karşılaştırması (Negative, Neutral, Positive)")
-        st.dataframe(pd.read_csv(class_path), use_container_width=True, hide_index=True)
+        st.dataframe(pd.read_csv(class_path), width="stretch", hide_index=True)
 
     cm_path = config.OUTPUTS_DIR / "confusion_matrices.png"
     if cm_path.exists():
         st.subheader("3. Confusion Matrix Karşılaştırması")
-        st.image(str(cm_path), use_container_width=True)
+        st.image(str(cm_path), width="stretch")
 
     c1, c2 = st.columns(2)
     eda_path = config.OUTPUTS_DIR / "eda_summary.png"
@@ -282,17 +282,17 @@ with tab2:
     if eda_path.exists():
         with c1:
             st.subheader("4. Veri Keşfi (EDA)")
-            st.image(str(eda_path), use_container_width=True)
+            st.image(str(eda_path), width="stretch")
     if curve_path.exists():
         with c2:
             st.subheader("5. BiLSTM Eğitim Eğrileri")
-            st.image(str(curve_path), use_container_width=True)
+            st.image(str(curve_path), width="stretch")
 
     st.divider()
     st.subheader("6. Kapsamlı ve Çift Yönlü Hata Analizi")
     summary_path = config.OUTPUTS_DIR / "error_analysis_summary.csv"
     if summary_path.exists():
-        st.dataframe(pd.read_csv(summary_path), use_container_width=True, hide_index=True)
+        st.dataframe(pd.read_csv(summary_path), width="stretch", hide_index=True)
 
     err_choice = st.radio(
         "İncelemek istediğiniz hata grubunu seçin:",
@@ -314,7 +314,7 @@ with tab2:
     if target_file.exists():
         err_df = pd.read_csv(target_file)
         st.write(f"**Toplam Bulunan Tweet Sayısı:** {len(err_df)}")
-        st.dataframe(err_df.head(25), use_container_width=True, hide_index=True)
+        st.dataframe(err_df.head(25), width="stretch", hide_index=True)
 
 # ----------------- TAB 3: WORD2VEC ANLAM KAŞİFİ -----------------
 with tab3:
@@ -336,7 +336,7 @@ with tab3:
 
             c_left, c_right = st.columns([1, 2])
             with c_left:
-                st.dataframe(sim_df, use_container_width=True, hide_index=True)
+                st.dataframe(sim_df, width="stretch", hide_index=True)
             with c_right:
                 st.bar_chart(sim_df.set_index("Benzer Kelime"))
         else:
