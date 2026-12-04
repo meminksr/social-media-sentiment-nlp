@@ -7,7 +7,7 @@ bu modül üzerinden merkezi olarak yönetilir.
 
 from pathlib import Path
 
-# === DİZİN YAPILANDIRMASI ===
+# DİZİN YAPILANDIRMASI
 BASE_DIR: Path = Path(__file__).resolve().parent
 DATA_DIR: Path = BASE_DIR / "data"
 MODELS_DIR: Path = BASE_DIR / "models"
@@ -17,7 +17,7 @@ OUTPUTS_DIR: Path = BASE_DIR / "outputs"
 for folder in (DATA_DIR, MODELS_DIR, OUTPUTS_DIR):
     folder.mkdir(parents=True, exist_ok=True)
 
-# === VERİ SETİ AYARLARI ===
+# VERİ SETİ AYARLARI
 DATASET_SOURCE: str = "local"
 LOCAL_FILE_PATH: Path = DATA_DIR / "dataset.csv"
 TEXT_COL: str = "text"
@@ -26,11 +26,11 @@ LABEL_COL: str = "label"
 # Tekrarlanabilirlik (Reproducibility)
 SEED: int = 42
 
-# === TF-IDF HİPERPARAMETRELERİ ===
+# TF-IDF HİPERPARAMETRELERİ
 TFIDF_MAX_FEATURES: int = 20000
 TFIDF_NGRAM_RANGE: tuple[int, int] = (1, 2)
 
-# === SAF WORD2VEC & BiLSTM HİPERPARAMETRELERİ ===
+#SAF WORD2VEC & BiLSTM HİPERPARAMETRELERİ
 W2V_EMBED_DIM: int = 128
 W2V_WINDOW: int = 5
 W2V_MIN_COUNT: int = 2

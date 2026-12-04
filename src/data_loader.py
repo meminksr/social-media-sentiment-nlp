@@ -47,14 +47,12 @@ def load_data() -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, List[str]]:
     val_csv = config.DATA_DIR / "val.csv"
     test_csv = config.DATA_DIR / "test.csv"
 
-    # 1. Hazırlanmış stratifiye eğitim, doğrulama ve test dosyaları mevcutsa doğrudan oku
     if train_csv.exists() and val_csv.exists() and test_csv.exists():
         train_df = pd.read_csv(train_csv)[["text", "label"]]
         val_df = pd.read_csv(val_csv)[["text", "label"]]
         test_df = pd.read_csv(test_csv)[["text", "label"]]
         return train_df, val_df, test_df, DEFAULT_LABELS
 
-    # 2. Tekil yerel veri dosyasından stratifiye bölme oluştur
     path = config.LOCAL_FILE_PATH
     if not path.exists():
         raise FileNotFoundError(

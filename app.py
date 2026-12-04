@@ -193,7 +193,6 @@ tab1, tab2, tab3 = st.tabs([
     "🧠 Word2Vec Anlam Kaşifi",
 ])
 
-# ----------------- TAB 1: CANLI TWEET ANALİZİ -----------------
 with tab1:
     st.subheader("Hızlı Test Örnekleri (Emojili & İfadeli)")
     examples = {
@@ -254,12 +253,10 @@ with tab1:
                         f"**TF-IDF → {tfidf_label}**, **BiLSTM → {lstm_label}**."
                     )
 
-                # Canlı Isı Haritası (Heatmap)
                 st.markdown("#### 🔥 Canlı Attention Heatmap (Kelime Vurgulama)")
                 st.caption("Kelimelerin üzerindeki renk yoğunluğu ve yüzde katsayısı, BiLSTM modelinin o kelimeye ayırdığı dikkat oranını gösterir:")
                 render_attention_heatmap(tokens[:len(attn_weights)], attn_weights, lstm_label)
 
-# ----------------- TAB 2: MODEL KARŞILAŞTIRMA -----------------
 with tab2:
     comp_path = config.OUTPUTS_DIR / "model_comparison.csv"
     if comp_path.exists():
@@ -316,7 +313,6 @@ with tab2:
         st.write(f"**Toplam Bulunan Tweet Sayısı:** {len(err_df)}")
         st.dataframe(err_df.head(25), width="stretch", hide_index=True)
 
-# ----------------- TAB 3: WORD2VEC ANLAM KAŞİFİ -----------------
 with tab3:
     st.subheader("Eğitilmiş Word2Vec Kelime Vektörü Sorgulama")
     st.write("Modelin tweetlerden öğrendiği anlamsal yakınlıkları test edin (küçük harfle İngilizce kelime girin).")

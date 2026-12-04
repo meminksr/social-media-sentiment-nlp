@@ -43,7 +43,7 @@ class TextPreprocessor:
         ":'(": " crying ",
     }
 
-    # Yalnızca duygu ve öznellik taşımayan saf belirteç/edatları filtrele;
+    #
     # zamirler (i, my, me, we, you) Nötr haber ile kişisel görüşü ayırdığı için korunur.
     PURE_STOPWORDS: Set[str] = {
         "a", "an", "the", "of", "at", "by", "from", "into",
@@ -66,23 +66,23 @@ class TextPreprocessor:
         """
         text = str(text).replace("’", "'").replace("`", "'")
 
-        # 1. URL ve @mention sinyallerini Nötr haber ayrımı için doğal İngilizce tokenlara dönüştür
+        #  URL ve @mention sinyallerini Nötr haber ayrımı için doğal İngilizce tokenlara dönüştür
         text = re.sub(r"http\S+|www\.\S+", " link ", text)
         text = re.sub(r"@\w+", " mention ", text)
 
-        # 2. ASCII ifadeleri (emoticons) kelimelere çevir
+        # ASCII ifadeleri (emoticons) kelimelere çevir
         for emo, word in self.EMOTICON_MAP.items():
             text = text.replace(emo, word)
 
-        # 3. Unicode emojileri metne dönüştür
+        # Unicode emojileri metne dönüştür
         text = emoji.demojize(text, delimiters=(" ", " ")).replace("_", " ")
 
-        # 4. Tamamı büyük harfli (ALL-CAPS) duygu vurgusunu kontrol et
+        # Tamamı büyük harfli (ALL-CAPS) duygu vurgusunu kontrol et
         caps_words = sum(1 for w in text.split() if len(w) >= 3 and w.isalpha() and w.isupper())
 
         text = text.lower()
 
-        # 5. İngilizce kısaltmaları aç
+        # İngilizce kısaltmaları aç
         for src, dst in self.CONTRACTIONS.items():
             text = re.sub(rf"\b{re.escape(src)}\b", dst, text)
         text = re.sub(r"n't\b", " not", text)
@@ -93,17 +93,17 @@ class TextPreprocessor:
         text = re.sub(r"'m\b", " am", text)
         text = re.sub(r"'s\b", " ", text)
 
-        # 6. Ünlem ve soru işaretlerini bağımsız duygu şiddeti tokenı olarak ayır
+        #  Ünlem ve soru işaretlerini bağımsız duygu şiddeti tokenı olarak ayır
         text = re.sub(r"!+", " ! ", text)
         text = re.sub(r"\?+", " ? ", text)
 
-        # 7. Ardışık harf uzatmalarını normalize et (sooooo -> soo)
+        #  Ardışık harf uzatmalarını normalize et (sooooo -> soo)
         text = re.sub(r"([a-z])\1{2,}", r"\1\1", text)
 
-        # 8. Hashtag işaretini kaldır, kelimeyi koru
+        #  Hashtag işaretini kaldır, kelimeyi koru
         text = re.sub(r"#", "", text)
 
-        # 9. Harf ve !/? dışındaki karakterleri temizle
+        #  Harf ve !/? dışındaki karakterleri temizle
         text = re.sub(r"[^a-z!?\s]", " ", text)
 
         if caps_words >= 2:

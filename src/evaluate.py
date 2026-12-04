@@ -44,12 +44,12 @@ def evaluate_all(
     print("\n--- [FAZ 5] Test Seti Değerlendirme ve Kapsamlı Karşılaştırma ---")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    # 1. TF-IDF Modeli Tahminleri
+    # TF-IDF Modeli Tahminleri
     vectorizer = joblib.load(config.MODELS_DIR / "tfidf_vectorizer.joblib")
     tfidf_model = joblib.load(config.MODELS_DIR / "best_tfidf_model.joblib")
     tfidf_preds = tfidf_model.predict(vectorizer.transform(test_clean_texts))
 
-    # 2. Word2Vec + BiLSTM (Self-Attention) Tahminleri
+    # Word2Vec + BiLSTM Tahminleri
     ckpt = torch.load(config.MODELS_DIR / "bilstm_checkpoint.pt", map_location=device, weights_only=False)
     label_names: List[str] = ckpt["label_names"]
 
@@ -129,7 +129,7 @@ def evaluate_all(
             similars = [f"{w} ({s:.2f})" for w, s in w2v.wv.most_similar(probe, topn=5)]
             print(f"  '{probe}' -> {', '.join(similars)}")
 
-    # 3. Kapsamlı ve Çift Yönlü Hata Analizi
+    # Kapsamlı ve Çift Yönlü Hata Analizi
     print("\n--- Kapsamlı Hata Analizi ve Nötr Sınıf İncelemesi ---")
     error_df = pd.DataFrame({
         "tweet": test_raw_texts,
@@ -138,19 +138,19 @@ def evaluate_all(
         "lstm_pred": [label_names[i] for i in lstm_preds],
     })
 
-    # A) BiLSTM Kazandı
+    #  BiLSTM Kazandı
     lstm_wins = error_df[(error_df["tfidf_pred"] != error_df["true_label"]) & (error_df["lstm_pred"] == error_df["true_label"])]
     lstm_wins.to_csv(config.OUTPUTS_DIR / "error_analysis_lstm_wins.csv", index=False)
 
-    # B) TF-IDF Kazandı
+    #  TF-IDF Kazandı
     tfidf_wins = error_df[(error_df["tfidf_pred"] == error_df["true_label"]) & (error_df["lstm_pred"] != error_df["true_label"])]
     tfidf_wins.to_csv(config.OUTPUTS_DIR / "error_analysis_tfidf_wins.csv", index=False)
 
-    # C) İki Modelin de Yanıldığı Örnekler
+    #  İki Modelin de Yanıldığı Örnekler
     both_failed = error_df[(error_df["tfidf_pred"] != error_df["true_label"]) & (error_df["lstm_pred"] != error_df["true_label"])]
     both_failed.to_csv(config.OUTPUTS_DIR / "error_analysis_both_failed.csv", index=False)
 
-    # D) Nötr Sınıf Analizi
+    #  Nötr Sınıf Analizi
     neutral_true = error_df[error_df["true_label"] == "Neutral"]
     neutral_confused_tfidf = int((neutral_true["tfidf_pred"] != "Neutral").sum())
     neutral_confused_lstm = int((neutral_true["lstm_pred"] != "Neutral").sum())

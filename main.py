@@ -30,13 +30,13 @@ def run_eda(train_df: pd.DataFrame, label_names: List[str]) -> None:
 
     fig, axes = plt.subplots(1, 2, figsize=(12, 4))
 
-    # 1. Sınıf dağılımı
+    #  Sınıf dağılımı
     counts = train_df["label"].value_counts().sort_index()
     sns.barplot(x=[label_names[i] for i in counts.index], y=counts.values, ax=axes[0])
     axes[0].set_title("Eğitim Seti Sınıf Dağılımı")
     axes[0].set_ylabel("Tweet Sayısı")
 
-    # 2. Kelime uzunluğu dağılımı
+    #  Kelime uzunluğu dağılımı
     word_lens = train_df["text"].str.split().str.len()
     sns.histplot(word_lens, bins=30, ax=axes[1], color="coral")
     axes[1].axvline(config.MAX_LEN, color="black", linestyle="--", label=f"MAX_LEN={config.MAX_LEN}")
@@ -56,7 +56,7 @@ def main() -> None:
     train_df, val_df, test_df, label_names = load_data()
     run_eda(train_df, label_names)
 
-    # 2. Metin Ön İşleme
+    #  Metin Ön İşleme
     print("\n--- [FAZ 2] Metin Ön İşleme ---")
     prep = TextPreprocessor()
     train_clean = [prep.clean_text(t) for t in train_df["text"]]
@@ -70,20 +70,20 @@ def main() -> None:
     val_tokens = [t.split() for t in val_clean]
     test_tokens = [t.split() for t in test_clean]
 
-    # 3. TF-IDF + Klasik Model Eğitimi
+    #  TF-IDF + Klasik Model Eğitimi
     best_tfidf_name = train_tfidf_models(
         train_clean, train_df["label"].values,
         val_clean, val_df["label"].values,
     )
 
-    # 4. Word2Vec + BiLSTM (Self-Attention) Eğitimi
+    #  Word2Vec + BiLSTM (Self-Attention) Eğitimi
     train_w2v_lstm(
         train_tokens, train_df["label"].values,
         val_tokens, val_df["label"].values,
         label_names,
     )
 
-    # 5. Test Kümesinde Değerlendirme ve Hata Analizi
+    #  Test Kümesinde Değerlendirme ve Hata Analizi
     evaluate_all(
         test_df["text"].values,
         test_clean,
