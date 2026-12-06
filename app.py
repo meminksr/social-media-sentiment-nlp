@@ -22,7 +22,6 @@ from src.train_w2v_lstm import BiLSTMClassifier
 # Sayfa Yapılandırması
 st.set_page_config(
     page_title="Sosyal Medya Duygu Sınıflandırması",
-    page_icon="💬",
     layout="wide",
 )
 
@@ -188,9 +187,9 @@ except FileNotFoundError as e:
 tfidf_cls_name = type(artifacts["tfidf_model"]).__name__
 
 tab1, tab2, tab3 = st.tabs([
-    "🔍 Canlı Tweet Analizi & Heatmap",
-    "📊 Kapsamlı Karşılaştırma & Hata Analizi",
-    "🧠 Word2Vec Anlam Kaşifi",
+    " Canlı Tweet Analizi & Heatmap",
+    " Kapsamlı Karşılaştırma & Hata Analizi",
+    " Word2Vec Anlam Kaşifi",
 ])
 
 with tab1:
@@ -224,7 +223,7 @@ with tab1:
             if not tokens:
                 st.warning("Temizlik sonrası analiz edilecek anlamlı kelime kalmadı.")
             else:
-                with st.expander("🧹 Gelişmiş Ön İşleme (Preprocessing & Demojize) Çıktısını Gör", expanded=False):
+                with st.expander(" Gelişmiş Ön İşleme (Preprocessing & Demojize) Çıktısını Gör", expanded=False):
                     st.write(f"**Temizlenmiş & Çözümlenmiş Metin:** `{clean}`")
                     st.write(f"**Token Listesi:** `{tokens}`")
 
@@ -253,7 +252,7 @@ with tab1:
                         f"**TF-IDF → {tfidf_label}**, **BiLSTM → {lstm_label}**."
                     )
 
-                st.markdown("#### 🔥 Canlı Attention Heatmap (Kelime Vurgulama)")
+                st.markdown("#### Canlı Attention Heatmap (Kelime Vurgulama)")
                 st.caption("Kelimelerin üzerindeki renk yoğunluğu ve yüzde katsayısı, BiLSTM modelinin o kelimeye ayırdığı dikkat oranını gösterir:")
                 render_attention_heatmap(tokens[:len(attn_weights)], attn_weights, lstm_label)
 
