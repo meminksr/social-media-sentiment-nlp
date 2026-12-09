@@ -31,9 +31,9 @@
 
 ---
 
-### 5. Comprehensive, Two-Way Error Analysis Table
+### 5. Trained Word2Vec Word Vector Query
 
-![Kapsamlı ve Çift Yönlü Hata Analizi](assets/05_cift_yonlu_hata_analizi.png)
+![Eğitilmiş Word2Vec Kelime Vektörü Sorgulama](assets/05_word2vec_kelime_sorgulama.png)
 
 ---
 
