@@ -6,7 +6,9 @@ hesaplar, Confusion Matrix görselini oluşturur ve çift yönlü hata analizi r
 """
 
 from typing import List, Dict, Any
+import time
 import joblib
+import numpy as np
 import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
@@ -164,3 +166,102 @@ def evaluate_all(
     ])
     print(error_summary.to_string(index=False))
     error_summary.to_csv(config.OUTPUTS_DIR / "error_analysis_summary.csv", index=False)
+
+    #  Hız (Latency) ve Güven Eşiği (Human-in-the-Loop) Analizi
+    compute_confidence_and_latency(
+        test_clean_texts=test_clean_texts,
+        test_tokens=test_tokens,
+        y_test=y_test,
+        vectorizer=vectorizer,
+        tfidf_model=tfidf_model,
+        lstm_model=lstm_model,
+        word2idx=ckpt["word2idx"],
+        max_len=ckpt["max_len"],
+        device=device,
+    )
+
+
+def compute_confidence_and_latency(
+    test_clean_texts: List[str],
+    test_tokens: List[List[str]],
+    y_test: Any,
+    vectorizer: Any,
+    tfidf_model: Any,
+    lstm_model: BiLSTMClassifier,
+    word2idx: Dict[str, int],
+    max_len: int,
+    device: torch.device,
+) -> None:
+    """
+    TF-IDF ve BiLSTM modellerinin çıkarım hızını (ms/tweet) ve BiLSTM için
+    güven eşiği (Confidence Threshold / Human-in-the-Loop) analizini kaydeder.
+    """
+    n_samples = len(test_clean_texts)
+    tfidf_cls_name = type(tfidf_model).__name__
+
+    # TF-IDF çıkarım hızı ölçümü
+    t0 = time.perf_counter()
+    _ = tfidf_model.predict(vectorizer.transform(test_clean_texts))
+    tfidf_sec = max(time.perf_counter() - t0, 1e-9)
+
+    # BiLSTM çıkarım hızı ve sınıf olasılıkları
+    loader = DataLoader(
+        TweetDataset(test_tokens, y_test, word2idx, max_len),
+        batch_size=128,
+        shuffle=False,
+    )
+    prob_batches = []
+    lstm_model.eval()
+    t1 = time.perf_counter()
+    with torch.no_grad():
+        for batch_x, _ in loader:
+            logits = lstm_model(batch_x.to(device))
+            prob_batches.append(torch.softmax(logits, dim=1).cpu().numpy())
+    lstm_sec = max(time.perf_counter() - t1, 1e-9)
+
+    tfidf_size_mb = (
+        (config.MODELS_DIR / "best_tfidf_model.joblib").stat().st_size
+        + (config.MODELS_DIR / "tfidf_vectorizer.joblib").stat().st_size
+    ) / (1024 * 1024)
+    bilstm_size_mb = (config.MODELS_DIR / "bilstm_checkpoint.pt").stat().st_size / (1024 * 1024)
+
+    latency_df = pd.DataFrame([
+        {
+            "Model": f"TF-IDF + {tfidf_cls_name}",
+            "Gecikme (ms/tweet)": round((tfidf_sec * 1000) / n_samples, 4),
+            "Hız (tweet/sn)": int(round(n_samples / tfidf_sec)),
+            "Model Boyutu (MB)": round(tfidf_size_mb, 2),
+        },
+        {
+            "Model": "Word2Vec + BiLSTM (Self-Attention)",
+            "Gecikme (ms/tweet)": round((lstm_sec * 1000) / n_samples, 4),
+            "Hız (tweet/sn)": int(round(n_samples / lstm_sec)),
+            "Model Boyutu (MB)": round(bilstm_size_mb, 2),
+        },
+    ])
+    latency_df.to_csv(config.OUTPUTS_DIR / "latency_benchmark.csv", index=False)
+
+    probs = np.vstack(prob_batches)
+    preds = probs.argmax(axis=1)
+    confs = probs.max(axis=1)
+    y_arr = np.asarray(y_test)
+
+    threshold_rows = []
+    for thr in [0.00, 0.70, 0.80, 0.85, 0.90, 0.95]:
+        mask = confs >= thr
+        covered = int(mask.sum())
+        cov_pct = round(float(mask.mean()) * 100, 1)
+        acc_pct = round(float(accuracy_score(y_arr[mask], preds[mask])) * 100, 2) if covered > 0 else 0.0
+        threshold_rows.append({
+            "Güven Eşiği": f">= %{int(thr * 100)}" if thr > 0 else "Tümü (%0)",
+            "Otomatik Kapsam (%)": cov_pct,
+            "Kapsanan Tweet": covered,
+            "Doğruluk (%)": acc_pct,
+            "İnsana Yönlendirilen (%)": round(100.0 - cov_pct, 1),
+        })
+
+    conf_df = pd.DataFrame(threshold_rows)
+    conf_df.to_csv(config.OUTPUTS_DIR / "confidence_thresholds.csv", index=False)
+    print("\n--- Hız ve Güven Eşiği Analizi Kaydedildi ---")
+    print(latency_df.to_string(index=False))
+    print(conf_df.to_string(index=False))

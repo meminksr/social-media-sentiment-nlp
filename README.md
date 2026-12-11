@@ -37,4 +37,10 @@
 
 ---
 
+### 6. Batch CSV Sentiment Analysis and Report Export
+
+![Toplu CSV Duygu Analizi ve Rapor İndirme](assets/06_toplu_csv_analizi.png)
+
+---
+
 *This project was developed as part of the end-of-term assignment for the Natural Language Processing (NLP) course.*

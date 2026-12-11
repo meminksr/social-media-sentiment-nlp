@@ -8,6 +8,7 @@ Sosyal medya duygu analizi modelleri için interaktif web paneli sağlar:
 """
 
 from typing import List, Tuple, Dict, Any
+import time
 import joblib
 import numpy as np
 import pandas as pd
@@ -113,6 +114,72 @@ def predict_bilstm(tokens: List[str], art: Dict[str, Any]) -> Tuple[str, np.ndar
     return art["label_names"][pred_idx], probs, attn
 
 
+def predict_batch_tfidf(texts: List[str], art: Dict[str, Any]) -> Tuple[List[str], np.ndarray]:
+    """Toplu metin listesi için TF-IDF tahminlerini ve güven skorlarını döndürür."""
+    cleaned = [art["preprocessor"].clean_text(t) for t in texts]
+    mat = art["vectorizer"].transform(cleaned)
+    model = art["tfidf_model"]
+    pred_indices = model.predict(mat)
+
+    if hasattr(model, "predict_proba"):
+        probs = model.predict_proba(mat)
+    else:
+        scores = np.asarray(model.decision_function(mat), dtype=np.float64)
+        shifted = scores - np.max(scores, axis=1, keepdims=True)
+        exp_scores = np.exp(shifted)
+        probs = exp_scores / np.sum(exp_scores, axis=1, keepdims=True)
+
+    labels = [art["label_names"][int(i)] for i in pred_indices]
+    confs = np.max(probs, axis=1)
+    return labels, confs
+
+
+def predict_batch_bilstm(
+    texts: List[str],
+    art: Dict[str, Any],
+    batch_size: int = 128,
+) -> Tuple[List[str], np.ndarray]:
+    """Toplu metin listesi için BiLSTM tahminlerini ve güven skorlarını döndürür."""
+    word2idx = art["word2idx"]
+    max_len = art["max_len"]
+    label_names = art["label_names"]
+
+    encoded_rows: List[List[int]] = []
+    empty_flags: List[bool] = []
+    for raw in texts:
+        toks = art["preprocessor"].tokenize(str(raw))
+        ids = [word2idx.get(tok, 1) for tok in toks[:max_len]]
+        empty_flags.append(len(ids) == 0)
+        if len(ids) < max_len:
+            ids += [0] * (max_len - len(ids))
+        encoded_rows.append(ids)
+
+    all_probs: List[np.ndarray] = []
+    model = art["lstm_model"]
+    device = art["device"]
+    with torch.no_grad():
+        for start in range(0, len(encoded_rows), batch_size):
+            batch_tensor = torch.tensor(encoded_rows[start:start + batch_size], dtype=torch.long, device=device)
+            logits = model(batch_tensor)
+            all_probs.append(torch.softmax(logits, dim=1).cpu().numpy())
+
+    probs = np.vstack(all_probs)
+    labels: List[str] = []
+    confs = np.zeros(len(texts), dtype=np.float64)
+    neutral_label = "Neutral" if "Neutral" in label_names else label_names[0]
+
+    for i, is_empty in enumerate(empty_flags):
+        if is_empty:
+            labels.append(neutral_label)
+            confs[i] = 0.33
+        else:
+            idx = int(np.argmax(probs[i]))
+            labels.append(label_names[idx])
+            confs[i] = float(probs[i][idx])
+
+    return labels, confs
+
+
 def render_prediction_card(title: str, label: str, probs: np.ndarray, label_names: List[str]) -> None:
     """Tahmin sonucunu renkli kart ve çubuk grafik ile görselleştirir."""
     display_text, color = SENTIMENT_STYLES.get(label, (label, "#4a90e2"))
@@ -174,7 +241,7 @@ def render_attention_heatmap(tokens: List[str], attn_weights: np.ndarray, pred_l
     st.html(container_html)
 
 
-# === UYGULAMA GÖVDESİ ===
+# UYGULAMA GÖVDESİ
 st.title("💬 Sosyal Medya Paylaşımlarında Duygu Sınıflandırması")
 st.caption("Twitter Sosyal Medya Korpusu (İngilizce) | TF-IDF vs. Word2Vec + BiLSTM (Self-Attention & Heatmap)")
 
@@ -186,10 +253,11 @@ except FileNotFoundError as e:
 
 tfidf_cls_name = type(artifacts["tfidf_model"]).__name__
 
-tab1, tab2, tab3 = st.tabs([
-    " Canlı Tweet Analizi & Heatmap",
-    " Kapsamlı Karşılaştırma & Hata Analizi",
-    " Word2Vec Anlam Kaşifi",
+tab1, tab2, tab3, tab4 = st.tabs([
+    "🔍 Canlı Tweet Analizi & Heatmap",
+    "📊 Kapsamlı Karşılaştırma & Hata Analizi",
+    "🧠 Word2Vec Anlam Kaşifi",
+    "📦 Toplu CSV Analizi & Rapor İndirme",
 ])
 
 with tab1:
@@ -267,25 +335,20 @@ with tab2:
         st.subheader("2. Sınıf Bazlı Performans Karşılaştırması (Negative, Neutral, Positive)")
         st.dataframe(pd.read_csv(class_path), width="stretch", hide_index=True)
 
-    cm_path = config.OUTPUTS_DIR / "confusion_matrices.png"
-    if cm_path.exists():
-        st.subheader("3. Confusion Matrix Karşılaştırması")
-        st.image(str(cm_path), width="stretch")
-
     c1, c2 = st.columns(2)
     eda_path = config.OUTPUTS_DIR / "eda_summary.png"
     curve_path = config.OUTPUTS_DIR / "lstm_training_curves.png"
     if eda_path.exists():
         with c1:
-            st.subheader("4. Veri Keşfi (EDA)")
+            st.subheader("3. Veri Keşfi (EDA)")
             st.image(str(eda_path), width="stretch")
     if curve_path.exists():
         with c2:
-            st.subheader("5. BiLSTM Eğitim Eğrileri")
+            st.subheader("4. BiLSTM Eğitim Eğrileri")
             st.image(str(curve_path), width="stretch")
 
     st.divider()
-    st.subheader("6. Kapsamlı ve Çift Yönlü Hata Analizi")
+    st.subheader("5. Kapsamlı ve Çift Yönlü Hata Analizi")
     summary_path = config.OUTPUTS_DIR / "error_analysis_summary.csv"
     if summary_path.exists():
         st.dataframe(pd.read_csv(summary_path), width="stretch", hide_index=True)
@@ -322,8 +385,8 @@ with tab3:
     with w_col2:
         top_n = st.slider("Komşu sayısı", min_value=3, max_value=15, value=8)
 
+    wv = artifacts["w2v_model"].wv
     if query_word:
-        wv = artifacts["w2v_model"].wv
         if query_word in wv:
             similars = wv.most_similar(query_word, topn=top_n)
             sim_df = pd.DataFrame(similars, columns=["Benzer Kelime", "Kosinüs Benzerliği"])
@@ -336,3 +399,85 @@ with tab3:
                 st.bar_chart(sim_df.set_index("Benzer Kelime"))
         else:
             st.warning(f"`{query_word}` kelimesi eğitim sözlüğünde bulunamadı (veya 2'den az geçti).")
+
+with tab4:
+    st.subheader("Toplu CSV Duygu Analizi & Rapor İndirme")
+    st.write(
+        "Kendi `.csv` dosyanızı yükleyin veya tek tıkla bağımsız test kümesinden 100 gerçek tweet çekerek "
+        "toplu duygu sınıflandırması, hız ölçümü ve Human-in-the-Loop güven filtrelemesini canlı deneyimleyin."
+    )
+
+    up_col, sample_col = st.columns([2, 1])
+    with up_col:
+        uploaded_file = st.file_uploader("CSV dosyası yükleyin", type=["csv"])
+        if uploaded_file is not None:
+            st.session_state["batch_df"] = pd.read_csv(uploaded_file)
+    with sample_col:
+        st.markdown("<br>", unsafe_allow_html=True)
+        if st.button("Hazır 100 Gerçek Test Tweeti Yükle", width="stretch"):
+            test_path = config.DATA_DIR / "test.csv"
+            if test_path.exists():
+                sample_df = pd.read_csv(test_path).sample(n=100, random_state=config.SEED).reset_index(drop=True)
+                st.session_state["batch_df"] = sample_df
+            else:
+                st.warning("`data/test.csv` dosyası bulunamadı.")
+
+    if "batch_df" in st.session_state and not st.session_state["batch_df"].empty:
+        batch_df = st.session_state["batch_df"].copy()
+        cols = list(batch_df.columns)
+        default_col = next((c for c in ["text", "tweet", "Tweet", "Text"] if c in cols), cols[0])
+
+        opt1, opt2, opt3 = st.columns(3)
+        with opt1:
+            text_col = st.selectbox("Metin Sütunu", cols, index=cols.index(default_col))
+        with opt2:
+            batch_model = st.selectbox(
+                "Tahmin Modeli",
+                ["Word2Vec + BiLSTM (Self-Attention)", f"TF-IDF + {tfidf_cls_name}"],
+            )
+        with opt3:
+            conf_thr = st.slider("Güven Eşiği (%)", min_value=50, max_value=95, value=80, step=5)
+
+        if st.button("Toplu Analizi Başlat", type="primary"):
+            texts_to_analyze = batch_df[text_col].fillna("").astype(str).tolist()
+            t_start = time.perf_counter()
+            if batch_model.startswith("Word2Vec"):
+                pred_labels, pred_confs = predict_batch_bilstm(texts_to_analyze, artifacts)
+            else:
+                pred_labels, pred_confs = predict_batch_tfidf(texts_to_analyze, artifacts)
+            elapsed_ms = (time.perf_counter() - t_start) * 1000
+
+            result_df = batch_df.copy()
+            result_df["Tahmin_Duygu"] = pred_labels
+            result_df["Guven_Skoru_%"] = np.round(pred_confs * 100, 1)
+            result_df["Durum"] = np.where(
+                result_df["Guven_Skoru_%"] >= conf_thr,
+                "Otomatik Onay",
+                "İnsan İncelemesi",
+            )
+
+            auto_rate = float((result_df["Durum"] == "Otomatik Onay").mean()) * 100
+            top_class = result_df["Tahmin_Duygu"].value_counts().idxmax()
+
+            k1, k2, k3, k4 = st.columns(4)
+            k1.metric("Analiz Edilen Tweet", f"{len(result_df)}")
+            k2.metric("Toplu İşlem Hızı", f"{elapsed_ms / len(result_df):.2f} ms/tweet", f"Toplam {elapsed_ms:.0f} ms")
+            k3.metric(f"Otomatik Onay (>= %{conf_thr})", f"%{auto_rate:.1f}", f"{(result_df['Durum'] == 'Otomatik Onay').sum()} tweet")
+            k4.metric("Baskın Duygu Sınıfı", top_class)
+
+            c_chart, c_tbl = st.columns([1, 2])
+            with c_chart:
+                st.markdown("**Tahmin Edilen Duygu Dağılımı**")
+                dist_df = result_df["Tahmin_Duygu"].value_counts().rename_axis("Duygu").to_frame("Tweet Sayısı")
+                st.bar_chart(dist_df)
+            with c_tbl:
+                st.markdown("**Analiz Sonuç Önizlemesi**")
+                st.dataframe(result_df.head(25), width="stretch", hide_index=True)
+
+            csv_bytes = result_df.to_csv(index=False).encode("utf-8-sig")
+            st.download_button(
+                label="Analiz Sonuçlarını CSV İndir",
+                data=csv_bytes,
+                file_name="duygu_analizi_sonuclari.csv",
+                mime="text/csv",
+            )

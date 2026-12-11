@@ -1,0 +1,3 @@
+Model,Gecikme (ms/tweet),Hız (tweet/sn),Model Boyutu (MB)
+TF-IDF + LinearSVC,0.0348,28760,1.21
+Word2Vec + BiLSTM (Self-Attention),0.3573,2799,13.29
