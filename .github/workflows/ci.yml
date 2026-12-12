@@ -1,0 +1,131 @@
+name: NLP Sentiment Pipeline CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Syntax, Lint & Pipeline Smoke Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install numpy pandas scikit-learn gensim emoji joblib matplotlib seaborn streamlit flake8
+
+      - name: Compile Python modules
+        run: |
+          python -m py_compile config.py main.py app.py src/data_loader.py src/preprocess.py src/train_tfidf.py src/train_w2v_lstm.py src/evaluate.py
+
+      - name: Lint critical errors (flake8)
+        run: |
+          flake8 config.py main.py app.py src/ --count --select=E9,F63,F7,F82 --show-source --statistics
+
+      - name: Run preprocessing and BiLSTM smoke tests
+        run: |
+          python - << 'EOF'
+          import torch
+          from src.preprocess import TextPreprocessor
+          from src.train_w2v_lstm import BiLSTMClassifier
+
+          prep = TextPreprocessor()
+          sample = "@user I don't like this sooooo bad service!! 😡 http://t.co/xyz"
+          cleaned = prep.clean_text(sample)
+          assert "mention" in cleaned, cleaned
+          assert "link" in cleaned, cleaned
+          assert "not" in cleaned, cleaned
+          assert "soo" in cleaned, cleaned
+          assert "enraged face" in cleaned, cleaned
+          assert "!" in cleaned.split(), cleaned
+
+          model = BiLSTMClassifier(vocab_size=50, embed_dim=16, hidden_dim=16, num_classes=3, num_layers=2)
+          model.eval()
+          x = torch.tensor([[2, 3, 4, 0, 0], [5, 6, 7, 8, 9]], dtype=torch.long)
+          with torch.no_grad():
+              logits = model(x)
+              logits2, attn = model(x, return_attention=True)
+          assert logits.shape == (2, 3), logits.shape
+          assert logits2.shape == (2, 3), logits2.shape
+          assert attn.shape == (2, 5), attn.shape
+          assert torch.allclose(attn.sum(dim=1), torch.ones(2), atol=1e-4)
+          print("Preprocessing & BiLSTM smoke tests passed:", cleaned)
+          EOF
+
+      - name: Verify dataset and saved model artifacts
+        run: |
+          python - << 'EOF'
+          from pathlib import Path
+          import joblib
+          import pandas as pd
+          import torch
+          from gensim.models import Word2Vec
+          import config
+          from src.preprocess import TextPreprocessor
+          from src.train_w2v_lstm import BiLSTMClassifier
+
+          data_files = [Path("data/train.csv"), Path("data/val.csv"), Path("data/test.csv")]
+          if all(p.exists() for p in data_files):
+              for p in data_files:
+                  df = pd.read_csv(p)
+                  assert list(df.columns) == ["text", "label"], f"{p}: {df.columns}"
+                  assert not df["text"].isna().any(), f"{p}: null text"
+                  assert not df["label"].isna().any(), f"{p}: null label"
+                  assert set(df["label"].unique()).issubset({0, 1, 2}), f"{p}: invalid labels"
+                  assert not df["text"].astype(str).str.contains(r"[\r\n]").any(), f"{p}: multiline text"
+              print("Dataset integrity check passed.")
+
+          model_files = [
+              Path("models/bilstm_checkpoint.pt"),
+              Path("models/tfidf_vectorizer.joblib"),
+              Path("models/best_tfidf_model.joblib"),
+              Path("models/word2vec.model"),
+          ]
+          if all(p.exists() for p in model_files):
+              prep = TextPreprocessor()
+              vec = joblib.load(config.MODELS_DIR / "tfidf_vectorizer.joblib")
+              tfidf_model = joblib.load(config.MODELS_DIR / "best_tfidf_model.joblib")
+              w2v = Word2Vec.load(str(config.MODELS_DIR / "word2vec.model"))
+              ckpt = torch.load(config.MODELS_DIR / "bilstm_checkpoint.pt", map_location="cpu", weights_only=False)
+              lstm = BiLSTMClassifier(
+                  vocab_size=ckpt["vocab_size"],
+                  embed_dim=ckpt["embed_dim"],
+                  hidden_dim=ckpt["hidden_dim"],
+                  num_classes=ckpt["num_classes"],
+                  num_layers=ckpt.get("num_layers", config.NUM_LAYERS),
+              )
+              lstm.load_state_dict(ckpt["model_state_dict"])
+              lstm.eval()
+
+              sample = "I am not happy with this terrible service 😡"
+              clean = prep.clean_text(sample)
+              toks = clean.split()
+              t_idx = int(tfidf_model.predict(vec.transform([clean]))[0])
+              ids = [ckpt["word2idx"].get(t, 1) for t in toks[:ckpt["max_len"]]]
+              ids += [0] * (ckpt["max_len"] - len(ids))
+              with torch.no_grad():
+                  logits, attn = lstm(torch.tensor([ids], dtype=torch.long), return_attention=True)
+                  l_idx = int(logits.argmax(dim=1).item())
+
+              labels = ckpt["label_names"]
+              assert len(w2v.wv) > 0
+              assert attn.shape[1] == ckpt["max_len"]
+              print(f"Artifact verification passed: TF-IDF={labels[t_idx]}, BiLSTM={labels[l_idx]}")
+          EOF
